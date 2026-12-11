@@ -42,12 +42,14 @@ def sha256(path):
 
 
 def walk(root):
-    """Relative paths of all files under root (skipping __pycache__)."""
+    """Relative paths of all regular files under root (skipping __pycache__, and special files such as the named
+    pipe .lgd-nfy0 that the Pi's GPIO library leaves in the folder while the Pip-Boy is running)."""
     out = []
     for d, dirs, files in os.walk(root):
         dirs[:] = [x for x in dirs if x != "__pycache__"]
         for f in files:
-            out.append(os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/"))
+            if os.path.isfile(os.path.join(d, f)):
+                out.append(os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/"))
     return sorted(out)
 
 

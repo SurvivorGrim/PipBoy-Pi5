@@ -100,11 +100,31 @@ class Animation(game.Entity):
         self.index += 1
 
 
+def condition():
+    """The character's condition from how the Pi is doing (LIVE_STATUS): radiation poisoning as the CPU heats up
+    (the Pi starts slowing itself down at 80 C and more at 85), low health on a low battery. None = healthy."""
+    if not settings.LIVE_STATUS:
+        return None
+    info = sysinfo.get()
+    temp = info.get("cpu_temp") or 0
+    for limit, text in ((85, "CRITICAL RADIATION POISONING"), (80, "ADVANCED RADIATION POISONING"),
+                        (Animation.HOT, "MINOR RADIATION POISONING")):
+        if temp >= limit:
+            return text
+    battery = info.get("battery")
+    if battery is not None and battery < Animation.LOW_BATTERY:
+        return "LOW HEALTH"
+    return None
+
+
 class Health(game.Entity):
     """The STATUS page's equipment boxes (icons and counts) and limb health bars. Drawn once, except the
-    radiation count, which shows the CPU temperature (LIVE_STATUS) and is redrawn every couple of seconds."""
+    radiation count, which shows the CPU temperature (LIVE_STATUS), and the condition line under the boxes
+    (radiation poisoning when the Pi runs hot), both redrawn every couple of seconds."""
     RAD_BOX = (35 + 374, 20 + 205, 20, 27)
     RAD_TEXT = (35 + 378, 20 + 221)
+    CONDITION_AREA = (100, 254, 480, 15)        # under the boxes, above the footer (this image sits at x -100)
+    CONDITION_CENTRE = 335                       # screen x 235, under the middle of the boxes
 
     def __init__(self):
         super(Health, self).__init__()
@@ -134,6 +154,7 @@ class Health(game.Entity):
         font.render_to(self.image, (offsetx + 333, offsety + 220), "10", settings.bright)
         font.render_to(self.image, (offsetx + 354, offsety + 220), "20", settings.bright)
         self.draw_rad("10")
+        self.shown_condition = None
 
         # Limb health bars: head, arms, legs, torso
         for start, end in (((324, 35), (360, 35)), ((224, 85), (260, 85)), ((415, 85), (455, 85)),
@@ -147,6 +168,15 @@ class Health(game.Entity):
         self.image.blit(self.rad_icon, (x + 4, y + 2))
         settings.FreeRobotoB[14].render_to(self.image, self.RAD_TEXT, text, settings.bright)
 
+    def draw_condition(self, text):
+        """(Re)draw the condition line; None clears it."""
+        pygame.draw.rect(self.image, (0, 0, 0), self.CONDITION_AREA)
+        if text:
+            font = settings.FreeRobotoB[12]
+            width = font.get_rect(text).width
+            font.render_to(self.image, (self.CONDITION_CENTRE - width // 2, self.CONDITION_AREA[1] + 2), text,
+                           settings.bright)
+
     def render(self, *args, **kwargs):
         now = time.time()
         if settings.LIVE_STATUS and now - self.updated >= sysinfo.REFRESH:
@@ -154,3 +184,7 @@ class Health(game.Entity):
             temp = sysinfo.get().get("cpu_temp")
             if temp is not None:
                 self.draw_rad(str(temp))
+            text = condition()
+            if text != self.shown_condition:
+                self.shown_condition = text
+                self.draw_condition(text)

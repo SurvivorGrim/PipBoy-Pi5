@@ -46,6 +46,9 @@ The 3d Printer who got me the extra knob [3DPrintsByKai](https://www.instagram.c
   XP bar fills over each day.
 - Vault Boy fidgets now and then, looks hurt when the battery is low (with a battery HAT), and looks irradiated
   when the Pi runs hot (75 °C and up, which a closed-up Pi 5 with passive heatsinks reaches - see [Power](#power)).
+- Your condition is spelled out under the equipment boxes: MINOR, ADVANCED and CRITICAL RADIATION POISONING as
+  the Pi heats past 75, 80 and 85 °C (at 80 °C it starts slowing itself down), or LOW HEALTH on a low battery.
+  Nothing shows while you're healthy.
 - The Pip-Boy's quiet background hum, a CRT-style screen (fine scan lines, darker corners), and colour themes
   (green, amber, blue, white or your own).
 - The screen goes dark after 5 minutes without input (the radio keeps playing); any control wakes it.
@@ -152,7 +155,7 @@ music is included), so give it a few minutes. It puts the PipBoy in `/home/pi/Pi
 automatically. It ends with something like:
 ```
 Done: 1318 added, 0 updated, 0 old files removed.
-Now version 2.2.0. Restart the Pip-Boy (or reboot) to run it.
+Now version 2.2.1. Restart the Pip-Boy (or reboot) to run it.
 ```
 
 ### 7. Set the volume and reboot
@@ -186,7 +189,7 @@ lists any such files at the end. Your old version is backed up first, so you can
    ```
    Done: 38 added, 30 updated, 218 old files removed.
    Your previous version is saved in /home/pi/PipBoy.backup-20250101-120000
-   Now version 2.2.0. Restart the Pip-Boy (or reboot) to run it.
+   Now version 2.2.1. Restart the Pip-Boy (or reboot) to run it.
    ```
    Lines starting with `kept` are files you had changed - they were left alone, which is fine.
 5. Reboot: `sudo reboot`. The PipBoy starts by itself after the boot animation, as before.
@@ -269,7 +272,7 @@ PipBoy, with a few things worth knowing:
 - **If you upgrade the bank**, pick one whose output gives 5 V at 3 A (many USB-C ones do) - more headroom, and
   more capacity means longer runs.
 - **Heat:** with the faceplate on and passive heatsinks, a Pi 5 runs at about 75-80 °C even with the PipBoy's light
-  load, and above 80 °C it starts slowing itself down. Vault Boy's irradiated face is the PipBoy telling you so.
+  load, and above 80 °C it starts slowing itself down. Vault Boy's irradiated face and the radiation poisoning line on STATUS are the PipBoy telling you so.
   The [run cooler](#run-cooler-and-longer-on-battery) tweak helps; a small fan helps most.
 - The HP bar stays at its made-up value: a power bank can't report its charge to the Pi (a battery HAT can).
 

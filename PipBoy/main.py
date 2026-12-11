@@ -16,7 +16,7 @@ def setup_pi_controls():
     """On the Pi, the rotary encoder and the five knob positions are read with gpiozero and turned into the
     same key presses the keyboard gives (posted straight into pygame, so no virtual keyboard, uinput or sudo
     is needed). The game itself only ever sees keys.
-    Pins (BCM): encoder A=12, B=16, click=20; knob F1-F5 = 5, 6, 13, 19, 26."""
+    Pins (BCM): encoder A=12, B=16, click=20 (hold 3 s = shut down); knob F1-F5 = 5, 6, 13, 19, 26."""
     from gpiozero import RotaryEncoder, Button
 
     def press(key):
@@ -47,16 +47,26 @@ def setup_pi_controls():
         encoder.steps = 0
     encoder.when_rotated = on_rotate
 
-    # Encoder click: step to the next sub-menu (keys 1, 2, 3...) and wrap around
-    encoder_button = Button(20)
+    # Encoder button: a click steps to the next sub-menu (keys 1, 2, 3...) and wraps around; holding it for
+    # 3 seconds starts the safe-shutdown countdown (F10). The click acts on release, so a hold isn't also a click.
+    encoder_button = Button(20, hold_time=3)
+    held = {"now": False}
 
-    def on_click():
+    def on_hold():
+        held["now"] = True
+        press(pygame.K_F10)
+
+    def on_release():
+        if held["now"]:
+            held["now"] = False
+            return
         if debounced("button", 0.5):
             settings.currentmenu += 1
             if settings.currentmenu > settings.submenucount:
                 settings.currentmenu = 1
             press(pygame.K_1 + settings.currentmenu - 1)
-    encoder_button.when_pressed = on_click
+    encoder_button.when_held = on_hold
+    encoder_button.when_released = on_release
 
     # Knob positions: one per top tab (F1 STAT ... F5 RADIO)
     knob_keys = {5: pygame.K_F1, 6: pygame.K_F2, 13: pygame.K_F3, 19: pygame.K_F4, 26: pygame.K_F5}

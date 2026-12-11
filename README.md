@@ -93,7 +93,7 @@ What it does:
 - **Updating an existing PipBoy** (including one set up with the old copy-the-folder instructions):
   - backs up your current version first, to `/home/pi/PipBoy.backup-DATE`
   - moves anything you changed in `settings.py` into `user_settings.py`, so your names, inventory, stats etc. carry over
-  - keeps your radio stations, saved volume/station, map cache and `user_settings.py`
+  - keeps your radio stations, holotapes, saved volume/station, map cache and `user_settings.py`
   - never replaces or deletes a file you edited yourself - it lists them at the end instead
 - Running it again when nothing has changed does nothing. `--dry-run` shows what would change.
 
@@ -105,13 +105,29 @@ any setting from `settings.py` can go there. See `user_settings.example.py`.
 | Control | Keyboard | Does |
 |---|---|---|
 | 10-position knob | F1-F5 | STAT / INV / DATA / MAP / RADIO |
-| Encoder click | 1-5 | next page in the current tab |
-| Encoder turn | Up / Down | move through lists; zoom the map |
+| Encoder click | 1-8 | next page in the current tab |
+| Encoder turn | Up / Down | move through lists; zoom the map; play a holotape |
+| Hold encoder 3 s | F10 | safe shutdown (3 s countdown - turn the dial to cancel) |
 | | PgUp / PgDn | radio volume |
-| | Insert | radio off / on |
+| | Insert | radio off / on; eject a holotape |
 | | Esc | quit |
 
-### What's new in 2.0
+### What's new in 2.1
+- **New pages**: INV > JUNK, MODS and HOLOTAPES; DATA > WORKSHOPS; MAP > WORLD MAP and LOCAL MAP.
+- **Holotapes**: put audio holotapes in `holotapes/` (one folder each, optional `holotape.xml` for the title).
+  Turn the dial onto a tape to play it; the radio comes back on when it ends.
+- **Map icons**: pubs, stations, churches, landmarks and towns around you (from OpenStreetMap, cached).
+- **Equipped / playing markers** in the lists, like the game.
+- **Colour themes**: `THEME = "amber"` (or blue, white, your own colour) in `user_settings.py`.
+- **CRT look**: faint flicker and darker corners (`CRT_EFFECTS`), and the Pip-Boy hum (`HUM_VOLUME`).
+- **STAT footer**: LEVEL counts the days since your Pip-Boy first started; the XP bar fills over each day.
+  Vault Boy looks irradiated when the Pi runs hot, hurt when the battery is low, and fidgets now and then.
+- **Screen sleep**: the screen blanks after 5 minutes without input (`SCREEN_SLEEP_MINUTES`); any control wakes
+  it. The radio keeps playing.
+- **Safe shutdown**: hold the encoder button for 3 seconds. Uses `sudo shutdown` (the Pi's default user can do
+  this without a password); set `SHUTDOWN_COMMAND` to change it.
+
+### What was new in 2.0
 - Smoother: aims for 60 fps (was 32), with generated scanlines and much less CPU use.
 - **Map**: a real street map around you (location from your internet connection, or set `MAP_LOCATION`), tinted
   Pip-Boy green. Map data is cached, so it works offline for places you've seen. Turn the encoder to zoom.
@@ -120,7 +136,7 @@ any setting from `settings.py` can go there. See `user_settings.example.py`.
 - **DATA > SYSTEM**: live temperature, load, memory, storage, Wi-Fi and IP address of the Pi.
   STAT > STATUS shows the CPU temperature as RAD (and battery level as HP if you have a battery HAT).
 - Knobs no longer need a virtual keyboard or `sudo`.
-- Removed the unfinished holotape player and passcode screen.
+- Removed the unfinished holotape player and passcode screen (2.1 brings holotapes back, rewritten).
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 

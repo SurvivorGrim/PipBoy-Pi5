@@ -14,15 +14,15 @@ class Engine(object):
         pygame.mixer.init()
         pygame.init()
 
-        # Window. On the Pi (or with FULLSCREEN) we draw straight to the 480x320 display.
-        # On a desktop we draw to an offscreen 480x320 surface and scale it up by WINDOW_SCALE each frame.
+        # Window. On the Pi (or with FULLSCREEN) the window is the 480x320 display; on a desktop it's WINDOW_SCALE
+        # times bigger. Either way each frame is drawn on a 32-bit offscreen surface (self.screen) and copied
+        # (or scaled) into the window at the end, so the whole-frame effects work whatever the display's format.
         if settings.FULLSCREEN or settings.PI:
             self.window = pygame.display.set_mode((width, height), pygame.FULLSCREEN | pygame.DOUBLEBUF | pygame.HWSURFACE)
-            self.screen = self.window
         else:
             scale = max(1, int(getattr(settings, "WINDOW_SCALE", 1)))
             self.window = pygame.display.set_mode((width * scale, height * scale), pygame.DOUBLEBUF)
-            self.screen = pygame.Surface((width, height)).convert() if scale > 1 else self.window
+        self.screen = pygame.Surface((width, height), 0, 32)
         pygame.display.set_caption(title)
         pygame.mouse.set_visible(False)
 
@@ -35,7 +35,12 @@ class Engine(object):
         self.clock = pygame.time.Clock()
 
     def render(self):
-        """Draw one frame. Pacing is done by tick(), not here."""
+        """Draw one frame and show it. Pacing is done by tick(), not here."""
+        self.draw()
+        self.present()
+
+    def draw(self):
+        """Draw every sprite group onto the offscreen frame."""
         self.root_persitant.clear(self.screen, self.background)
         self.root_persitant.render()
         self.root_persitant.draw(self.screen)
@@ -43,8 +48,11 @@ class Engine(object):
             group.render()
             group.draw(self.screen)
 
-        # Desktop: scale the offscreen frame up into the window (nearest-neighbour keeps the pixels crisp)
-        if self.screen is not self.window:
+    def present(self):
+        """Copy the frame into the window (scaled up nearest-neighbour on a desktop, so pixels stay crisp)."""
+        if self.screen.get_size() == self.window.get_size():
+            self.window.blit(self.screen, (0, 0))
+        else:
             pygame.transform.scale(self.screen, self.window.get_size(), self.window)
         pygame.display.flip()
 

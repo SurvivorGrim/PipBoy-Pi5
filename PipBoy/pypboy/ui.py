@@ -192,33 +192,54 @@ class SubMenu(game.Entity):
             self.saved_module = None
 
     def select(self, module):
-        """Highlight page `module` and redraw the bar."""
+        """Highlight page `module` and redraw the bar. If the names don't all fit (INV has 8 pages), the bar
+        slides sideways to keep the selected one in view, like the in-game Pip-Boy."""
         self.selected = module
         self.image.fill(settings.black)
-        textoffset = 18
-        if not settings.hide_submenu:
-            for m in self.menu:
-                # Pad each name with spaces until it is at least 54 px wide
-                padding = 1
-                text_width = 0
-                while text_width < 54:
-                    spaces = " " * (2 * padding - 1)
-                    text = settings.RobotoR[14].render("%s%s%s" % (spaces, m, spaces), True, settings.mid, (0, 0, 0))
-                    text_width = text.get_size()[0]
-                    padding += 1
+        if settings.hide_submenu:
+            return
+        labels = []
+        for m in self.menu:
+            # Pad each name with spaces until it is at least 54 px wide
+            padding = 1
+            text_width = 0
+            while text_width < 54:
+                spaces = " " * (2 * padding - 1)
+                text = settings.RobotoR[14].render("%s%s%s" % (spaces, m, spaces), True, settings.mid, (0, 0, 0))
+                text_width = text.get_size()[0]
+                padding += 1
+            if m == self.selected:
+                text = settings.RobotoR[14].render("%s%s%s" % (spaces, m, spaces), True, settings.bright, (0, 0, 0))
+            labels.append((m, text))
+
+        left, right = 18, self.image.get_width() - 10
+        total = sum(text.get_width() for m, text in labels)
+        textoffset = left
+        if left + total > right:
+            # Centre the selection, without leaving a gap at either end
+            before = 0
+            for m, text in labels:
                 if m == self.selected:
-                    text = settings.RobotoR[14].render("%s%s%s" % (spaces, m, spaces), True, settings.bright, (0, 0, 0))
-                self.image.blit(text, (textoffset, 0))
-                textoffset += text_width
+                    centre = before + text.get_width() // 2
+                    break
+                before += text.get_width()
+            else:
+                centre = 0
+            textoffset = max(right - total, min(left, self.image.get_width() // 2 - centre))
+        for m, text in labels:
+            self.image.blit(text, (textoffset, 0))
+            textoffset += text.get_width()
 
 
 class Footer(game.Entity):
-    """Bottom status bar. sections = [left text, middle text, right text, bar value 0-100 or None, bar centred?].
-    "DATE"/"TIME" are replaced by the live date and time. Redrawn twice a second."""
+    """Bottom status bar. sections = [left text, middle text, right text, bar value 0-100 or None, bar centred?],
+    or a function returning that list (for live values). "DATE"/"TIME" are replaced by the live date and time.
+    Redrawn twice a second."""
 
     def __init__(self, sections=None):
         super(Footer, self).__init__((480, 50))
-        self.sections = sections or []
+        self.source = sections
+        self.sections = (sections() if callable(sections) else sections) or []
         self.rect[0] = settings.footer_x
         self.rect[1] = settings.footer_y
         self.padding = 8
@@ -266,6 +287,8 @@ class Footer(game.Entity):
             return
         self.prev_time = now
 
+        if callable(self.source):
+            self.sections = self.source()
         self.image.fill(settings.dark)
         left, middle, right = self.section_text(0), self.section_text(1), self.section_text(2)
         bar = self.section(3, None)
@@ -319,10 +342,12 @@ class Footer(game.Entity):
 class Menu(game.Entity):
     """Scrolling list of items (max 10 visible) with the selected item's picture, description and stats.
     Each item: [name, quantity, image file/folder, description, [[stat, value], ...]] - trailing parts optional.
-    callbacks[i] (optional) is called when item i is selected. box = (x, y, width) of the description/stats box."""
+    callbacks[i] (optional) is called when item i is selected. box = (x, y, width) of the description/stats box.
+    marked(i) (optional) returns True for items to show with the small "equipped / playing" square."""
 
-    def __init__(self, menu_array=None, callbacks=None, selected=0, box=None):
+    def __init__(self, menu_array=None, callbacks=None, selected=0, box=None, marked=None):
         super(Menu, self).__init__((480, 380))
+        self.marked = marked
         self.box = box or settings.DESCRIPTION_BOX
         self.source_array = menu_array or []
         self.callbacks = callbacks or []
@@ -355,12 +380,12 @@ class Menu(game.Entity):
         self.rect[1] = 0
 
     def select(self, item):
-        """Select item number `item`, redraw, and run its callback."""
+        """Select item number `item`, run its callback, and redraw."""
         if not settings.hide_main_menu:
             self.selected = item
-            self.redraw()
             if len(self.callbacks) > item and self.callbacks[item]:
                 self.callbacks[item]()
+            self.redraw()
 
     def handle_action(self, action):
         """dial_up / dial_down move the selection, with a click."""
@@ -445,6 +470,11 @@ class Menu(game.Entity):
                 text = settings.RobotoB[12].render(" %s " % item[0], True, settings.bright, (0, 0, 0))
                 number = settings.RobotoB[12].render(" %s " % item[1], True, settings.bright, (0, 0, 0)) if len(item) > 1 else None
 
+            if self.marked and self.marked(self.top_of_menu + i):
+                # Equipped / playing: a small square left of the name (dark on the selected row's bright bar)
+                size = 6
+                colour = settings.black if i == selected_row else settings.bright
+                pygame.draw.rect(self.image, colour, (9, offset + (text.get_height() - size) // 2, size, size))
             self.image.blit(text, (20, offset))
             if number:
                 self.image.blit(number, (200 - number.get_size()[0], offset))

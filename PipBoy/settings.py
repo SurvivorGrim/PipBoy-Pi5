@@ -4,11 +4,12 @@ Don't edit this file to customise your Pip-Boy - updates replace it. Put your ch
 instead (same names, e.g.  name = "My_Boi"  or  MAP_LOCATION = (42.36, -71.06)); it's loaded at the end
 and never touched by the installer."""
 import atexit
+import time
 
 import pygame
 import pygame.freetype
 
-# Last volume/station, written on exit by save_settings(). Missing on a fresh install.
+# Last volume, station and first-run day, written on exit by save_settings(). Missing on a fresh install.
 try:
     import saved
 except ImportError:
@@ -42,18 +43,33 @@ mid = (0, 120, 0)
 dim = (0, 70, 0)
 dark = (0, 40, 0)
 
+# LOOK AND FEEL
+THEME = "green"             # Pip-Boy colour: "green", "amber", "blue", "white", or your own (r, g, b)
+CRT_EFFECTS = True          # faint screen flicker and darker corners, like the in-game screen
+HUM_VOLUME = 0.25           # the Pip-Boy's background hum (0 = off)
+
+# POWER
+SCREEN_SLEEP_MINUTES = 5    # blank the screen after this long without input (0 = never); any input wakes it
+SHUTDOWN_COMMAND = None     # hold the dial button 3 s (or F10) to shut down; None = power off the Pi
+                            # ("sudo -n shutdown -h now"), or just close the program on a desktop
+
 # MAP
 MAP_LOCATION = None         # (lat, lon) to pin the map somewhere; None = find it from your IP address
-MAP_ZOOM = 15               # starting zoom (higher = closer)
+MAP_ZOOM = 16               # LOCAL MAP starting zoom (higher = closer)
+MAP_WORLD_ZOOM = 12         # WORLD MAP starting zoom
 MAP_ZOOM_MIN = 5            # Up/Down zoom between these; all levels around you are cached for offline use
 MAP_ZOOM_MAX = 18
 MAP_EDGE = 4.0              # brightness of outlines (roads, buildings, coast) on the green map
 MAP_FILL = 0.6              # brightness of the dim fill between them
 MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"   # OpenStreetMap (free, attribution required)
+MAP_POI = True              # location icons (pubs, stations, churches...) from OpenStreetMap, fetched once and cached
 
 # Live Pi data: STAT > STATUS shows the CPU temperature as RAD and the battery level as HP (only if the Pi has
 # a battery, e.g. a UPS HAT). DATA > SYSTEM always shows live readings.
+# The STAT footer's LEVEL counts the days since this Pip-Boy first ran (starting at LEVEL_START), and its XP bar
+# fills up over each day.
 LIVE_STATUS = True
+LEVEL_START = 1
 
 # Custom pygame events posted by the radio
 EVENTS = {
@@ -80,6 +96,9 @@ ACTIONS = {
     pygame.K_3: "knob_3",
     pygame.K_4: "knob_4",
     pygame.K_5: "knob_5",
+    pygame.K_6: "knob_6",
+    pygame.K_7: "knob_7",
+    pygame.K_8: "knob_8",
     pygame.K_UP: "dial_up",
     pygame.K_DOWN: "dial_down",
     pygame.K_PLUS: "zoom_in",
@@ -115,7 +134,10 @@ SPECIAL = [
      "Luck is a measure of your general good fortune, and affects the recharge rate of Critical Hits"],
 ]
 
-STATUS_FOOTER = ["HP 90/100", "LEVEL 120", "AP 90/90", 90, True]
+STATUS_FOOTER = ["HP 90/100", "LEVEL 120", "AP 90/90", 90, True]   # LEVEL and the bar are live (LIVE_STATUS)
+
+# Items marked as equipped (the small square) on the INV pages
+EQUIPPED = ["10mm Pistol", "Vault 111 Jumpsuit", "Eyeglasses", "Wedding Ring"]
 
 WEAPONS = [
     ["10mm Pistol", "1", "images/inventory/10mmpistol", "",
@@ -196,6 +218,34 @@ AMMO = [
     ["Fusion Cells (47)", "", "images/inventory/fusion_cells", "", [["Weight", 0], ["Value", 3]]],
 ]
 
+# JUNK: [name, quantity, image, description, [[component, count], ..., ["Weight", w], ["Value", v]]]
+JUNK = [
+    ["Abraxo Cleaner", 2, "", "", [["Acid", 1], ["Antiseptic", 1], ["Weight", 1], ["Value", 5]]],
+    ["Adhesive", 4, "", "", [["Adhesive", 1], ["Weight", 0.1], ["Value", 3]]],
+    ["Alarm Clock", 1, "", "", [["Gear", 1], ["Nuclear Material", 1], ["Spring", 1], ["Steel", 1], ["Weight", 2],
+                                ["Value", 5]]],
+    ["Bent Tin Can", 7, "", "", [["Steel", 1], ["Weight", 1], ["Value", 1]]],
+    ["Desk Fan", 1, "", "", [["Gear", 1], ["Screw", 1], ["Steel", 3], ["Weight", 3], ["Value", 10]]],
+    ["Duct Tape", 3, "", "", [["Adhesive", 1], ["Cloth", 1], ["Weight", 0.5], ["Value", 7]]],
+    ["Hot Plate", 1, "", "", [["Copper", 1], ["Steel", 3], ["Weight", 3], ["Value", 10]]],
+    ["Telephone", 1, "", "", [["Copper", 1], ["Plastic", 2], ["Screw", 1], ["Spring", 1], ["Weight", 3], ["Value", 8]]],
+    ["Toy Truck", 1, "", "", [["Plastic", 1], ["Steel", 1], ["Weight", 1], ["Value", 3]]],
+    ["Wonderglue", 2, "", "", [["Adhesive", 5], ["Weight", 0.5], ["Value", 20]]],
+]
+
+FOOTER_JUNK = ["WEIGHT 186/200", "CAPS: 35", "", None, False]
+
+MODS = [
+    ["Long Barrel", 1, "", "A longer barrel for the 10mm pistol: better range and accuracy, slightly less hip-fire control."],
+    ["Reflex Sight", 1, "", "A red-dot sight for fast target acquisition at short range."],
+    ["Recon Scope", 1, "", "Tags targets you aim at, so they stay highlighted on your Pip-Boy compass."],
+    ["Suppressor", 1, "", "Muffles the shot, keeping you hidden longer while sneaking. Sneak attacks do more damage."],
+    ["Large Quick Eject Mag", 1, "", "More rounds per magazine, and faster reloads."],
+    ["Lead Lining", 1, "", "Armor mod: adds radiation resistance to the chest piece."],
+]
+
+FOOTER_MODS = ["WEIGHT 186/200", "CAPS: 35", "", None, False]
+
 FOOTER_TIME = ["DATE", "TIME", "", None, False]
 FOOTER_MAP = ["DATE", "TIME", "© OpenStreetMap contributors", None, False]
 
@@ -209,6 +259,20 @@ QUESTS = [
      "Kellogg is dead, and Shaun isn't here with him. I need to search around for some information that may lead me to my son."],
     ["The Glowing Sea","","images/quests/the_glowing_sea",
      "I need to find Virgil, the escaped Institute scientist, somewhere in the Glowing Sea and hope that he can help me reach the Institute."],
+]
+
+# DATA > WORKSHOPS: your settlements
+WORKSHOPS = [
+    ["Sanctuary Hills", "", "", "", [["People", 7], ["Food", 9], ["Water", 12], ["Power", 15], ["Defense", 24],
+                                     ["Beds", 8], ["Happiness", "82%"]]],
+    ["Red Rocket Truck Stop", "", "", "", [["People", 2], ["Food", 3], ["Water", 4], ["Power", 6], ["Defense", 10],
+                                           ["Beds", 2], ["Happiness", "64%"]]],
+    ["Abernathy Farm", "", "", "", [["People", 4], ["Food", 14], ["Water", 6], ["Power", 2], ["Defense", 12],
+                                    ["Beds", 4], ["Happiness", "71%"]]],
+    ["Starlight Drive In", "", "", "", [["People", 5], ["Food", 6], ["Water", 10], ["Power", 20], ["Defense", 18],
+                                        ["Beds", 6], ["Happiness", "68%"]]],
+    ["Tenpines Bluff", "", "", "", [["People", 2], ["Food", 4], ["Water", 2], ["Power", 0], ["Defense", 6],
+                                    ["Beds", 2], ["Happiness", "55%"]]],
 ]
 
 PERKS = [
@@ -274,6 +338,8 @@ try:
     STATION = int(saved.SAVED_STATION)
 except (AttributeError, ValueError):
     STATION = 0
+# The day this Pip-Boy first ran (YYYY-MM-DD), for the STAT footer's LEVEL
+FIRST_RUN = str(getattr(saved, "SAVED_FIRST_RUN", "")) or time.strftime("%Y-%m-%d")
 
 # Which parts of the UI frame are hidden (each tab sets these when it is shown; the boot screen hides them all)
 hide_top_menu = False
@@ -283,10 +349,10 @@ hide_footer = False
 
 
 def save_settings():
-    """Write the current volume and station to saved.py so they survive a restart."""
+    """Write the current volume, station and first-run day to saved.py so they survive a restart."""
     with open("saved.py", "w") as f:
-        f.write("SAVED_VOLUME = " + str(VOLUME) + "\n" + "SAVED_STATION = " + str(STATION))
-    print("exiting", "SAVED_VOLUME = ", str(VOLUME), "SAVED_STATION = ", str(STATION))
+        f.write("SAVED_VOLUME = %r\nSAVED_STATION = %r\nSAVED_FIRST_RUN = %r\n" % (VOLUME, STATION, FIRST_RUN))
+    print("Saved: volume", VOLUME, "station", STATION)
 
 
 atexit.register(save_settings)

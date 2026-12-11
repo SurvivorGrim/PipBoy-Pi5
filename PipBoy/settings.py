@@ -46,7 +46,7 @@ dark = (0, 40, 0)
 # LOOK AND FEEL
 THEME = "green"             # Pip-Boy colour: "green", "amber", "blue", "white", or your own (r, g, b)
 CRT_EFFECTS = True          # faint screen flicker and darker corners, like the in-game screen
-HUM_VOLUME = 0.25           # the Pip-Boy's background hum (0 = off)
+HUM_VOLUME = 0.125          # the Pip-Boy's background hum (0 = off)
 
 # POWER
 SCREEN_SLEEP_MINUTES = 5    # blank the screen after this long without input (0 = never); any input wakes it
@@ -74,7 +74,8 @@ LEVEL_START = 1
 # Custom pygame events posted by the radio
 EVENTS = {
     'SONG_END': pygame.USEREVENT + 1,
-    'PLAYPAUSE': pygame.USEREVENT + 2
+    'PLAYPAUSE': pygame.USEREVENT + 2,
+    'HOLOTAPE_START': pygame.USEREVENT + 3,     # the holotape's insert sound has finished
 }
 
 # Top menu labels, in tab order
@@ -366,10 +367,8 @@ BOOT_SCROLL_SPEED = 384     # pixels per second for the scrolling wall of boot t
 BOOT_TYPE_TICKS = 32        # typing/cursor-blink steps per second on the PIP-OS screen (the Pi's original rate)
 SHOW_FPS = False            # True: print the real frame rate to the terminal every 2 seconds (check it on the Pi)
 
-# Radio waveform display
-waveform_frequency = 48000  # sample rate of the radio OGG files (all should match to stay in sync)
-waveform_rate = 48          # pixels the waveform scrolls per redraw - effectively a zoom (250 max, ~real time)
-waveform_fps = 16           # waveform redraws per second (fixed, not tied to the frame rate; higher = slower song loading)
+# Radio waveform display: redraws per second (the line is the real sound at that moment, like an oscilloscope)
+waveform_fps = 30
 
 # Your own settings (user_settings.py, next to this file) override everything above
 try:
@@ -377,5 +376,3 @@ try:
 except ImportError:
     pass
 
-# Derived values (after user_settings, so they follow any overrides)
-frame_skip = int(waveform_frequency / (waveform_fps * waveform_rate))

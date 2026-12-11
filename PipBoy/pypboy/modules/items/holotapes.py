@@ -2,8 +2,8 @@
 
 Each sub-folder is a holotape: its .ogg files are the tapes, and an optional holotape.xml gives the title and type
 (<metadata><title>...</title><type>...</type></metadata>, the original format). Add your own the same way.
-Turning the dial onto a tape plays it (after a short pause, so scrolling past doesn't start every one); "Eject"
-stops it. Tapes play through the radio, so the RADIO tab shows the waveform, and the station comes back after.
+Turning the dial onto a tape plays it (after a short pause, so scrolling past doesn't start every one, and after
+the insert sound); "Eject" stops it. Tapes play through the radio, so the RADIO tab shows the waveform, and the station comes back after.
 """
 import os
 import time
@@ -18,7 +18,8 @@ import settings
 from pypboy.modules.radio import live_radio
 
 FOLDER = "holotapes"
-START_DELAY = 0.8       # seconds a tape must stay selected before it plays
+START_DELAY = 0.8       # seconds a tape must stay selected before it goes in
+INSERT_TAIL = 0.4       # the tape starts this long before the insert sound ends (its quiet tail)
 
 
 def minutes(seconds):
@@ -94,9 +95,12 @@ class Module(pypboy.ListPage):
             self.pending = None
             label, path, stats = self.tapes[index - 1]
             if live_radio.holotape != path and hasattr(settings, "radio"):
+                # The tape goes in (clunk), then it plays: start it as the insert sound's last click fades
+                delay = 0
                 if settings.SOUND_ENABLED:
                     self.insert_sfx.play()
-                settings.radio.play_holotape(path, "HOLOTAPE / " + label)
+                    delay = max(0, self.insert_sfx.get_length() - INSERT_TAIL)
+                settings.radio.play_holotape(path, "HOLOTAPE / " + label, delay)
         if live_radio.holotape != self.shown:
             self.shown = live_radio.holotape
             self.menu.redraw()

@@ -1,15 +1,16 @@
-import pypboy
-import pygame
-import game
-import settings
-import pypboy.ui
+"""Boot step 3: Vault Boy gives a thumbs up under a pulsing "INITIATING...", then the STAT tab opens (F1)."""
 import os
 import time
 
-class Module(pypboy.SubModule):
+import pygame
 
+import game
+import pypboy
+import settings
+
+
+class Module(pypboy.SubModule):
     label = "hidden"
-    images = []
 
     def __init__(self, *args, **kwargs):
         super(Module, self).__init__(*args, **kwargs)
@@ -21,65 +22,52 @@ class Module(pypboy.SubModule):
         if settings.SOUND_ENABLED:
             self.sound = pygame.mixer.Sound('sounds/pipboy/BootSequence/UI_PipBoy_BootSequence_C.ogg')
             self.sound.set_volume(settings.VOLUME)
-    
-    def handle_pause(self):
-        # self.sound.stop()
-        super(Module, self).handle_pause()
 
     def handle_resume(self):
         if settings.SOUND_ENABLED:
             self.sound.play()
-            self.playing = True  
         self.thumbs.handle_resume()
         super(Module, self).handle_resume()
 
+
 class Thumbs(game.Entity):
+    """Plays images/boot/*.png in FRAMEORDER at 8 fps; when it has played once, opens the STAT tab."""
+    FRAMEORDER = [0] * 11 + [1, 2] + [0] * 8 + [3, 4, 5, 6] + [7] * 19
 
     def __init__(self):
         super(Thumbs, self).__init__()
-
         self.image = pygame.Surface((180, 300))
         self.image.fill((0, 0, 0))
-
-        self.clock = pygame.time.Clock()
         self.animation_time = 0.125
-        self.current_time = 0
-        self.index = 0                
-        self.images = []
-        self.prev_time = 0   
-        self.frameorder = [0,0,0,0,0,0,0,0,0,0,0,1,2,0,0,0,0,0,0,0,0,3,4,5,6,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]
+        self.index = 0
+        self.prev_time = 0
 
+        # "INITIATING..." pulses: green ramps 0 -> 135 -> 15 and repeats
         self.brightness = list(range(0, 150, 15)) + list(range(150, 0, -15))
         self.brightness_index = 0
+
         path = "./images/boot"
-        for filename in sorted(os.listdir(path)):
-            if filename.endswith(".png"):
-                self.images.append(pygame.image.load(path + "/" + filename).convert_alpha())
-                      
+        self.images = [pygame.image.load(path + "/" + f).convert_alpha()
+                       for f in sorted(os.listdir(path)) if f.endswith(".png")]
+
     def render(self):
-        
-        self.current_time = time.time()
-        self.delta_time = self.current_time - self.prev_time
-        
-        if self.delta_time >= self.animation_time:
-            self.prev_time = time.time()
+        now = time.time()
+        if now - self.prev_time < self.animation_time:
+            return
+        self.prev_time = now
 
-            if self.index >= len(self.frameorder): #Loop the animation
-                self.index = 0
-                settings.glitch = True
-                pygame.event.post(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_F1))
+        # Played once: loop it and switch to the STAT tab
+        if self.index >= len(self.FRAMEORDER):
+            self.index = 0
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F1))
 
-            self.image.fill((0,0,0))
-            self.image.blit((self.images[self.frameorder[self.index]]),(0,0))
-            
-            self.index += 1
-            
-            self.brightness_index += 1
-            if self.brightness_index >= len(self.brightness):
-                self.brightness_index = 0
-            self.color = (0, self.brightness[self.brightness_index], 0)
+        self.image.fill((0, 0, 0))
+        self.image.blit(self.images[self.FRAMEORDER[self.index]], (0, 0))
+        self.index += 1
 
-            settings.FreeRobotoB[29].render_to(self.image, (10, 270), "INITIATING...", self.color)
+        self.brightness_index = (self.brightness_index + 1) % len(self.brightness)
+        color = (0, self.brightness[self.brightness_index], 0)
+        settings.FreeRobotoB[29].render_to(self.image, (10, 270), "INITIATING...", color)
 
     def handle_resume(self):
         self.index = 0

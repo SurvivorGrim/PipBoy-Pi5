@@ -1,32 +1,38 @@
+"""All configuration and the Pip-Boy's content (stats, inventory, quests...). Imported by every module.
+
+Don't edit this file to customise your Pip-Boy - updates replace it. Put your changes in user_settings.py
+instead (same names, e.g.  name = "My_Boi"  or  MAP_LOCATION = (42.36, -71.06)); it's loaded at the end
+and never touched by the installer."""
+import atexit
+
 import pygame
 import pygame.freetype
-import atexit
-import saved
-import os
 
-# Custom
-name = "Fally_Boi"
+# Last volume/station, written on exit by save_settings(). Missing on a fresh install.
+try:
+    import saved
+except ImportError:
+    saved = None
 
 # SCREEN
+# The UI is laid out for the Pip-Boy's 480x320 screen. On a desktop the window is
+# WINDOW_SCALE times bigger (2 -> 960x640), scaled up pixel-for-pixel.
 WIDTH = 480
 HEIGHT = 320
+WINDOW_SCALE = 2
 FULLSCREEN = False
-
-# OUTPUT_WIDTH = 720
-# OUTPUT_HEIGHT = 720
 
 # Menu Position
 menu_x = 10
 menu_y = 60 #140
 
-# Menu Position
+# Footer Position
 footer_x = 0
-footer_y = 290 #631
+footer_y = 300
 
-# Description box Position
-description_box_x = 0 #350
-description_box_y = 100  #240
-description_box_width = 450
+# Description/stats box beside item lists: (x, y, width). DATA > STATS uses a wider one at the top.
+DESCRIPTION_BOX = (260, 120, 160)
+STATS_BOX = (210, 10, 250)
 
 # COLORS
 black = (0, 0, 0)
@@ -37,44 +43,31 @@ dim = (0, 70, 0)
 dark = (0, 40, 0)
 
 # MAP
-# MAP_FOCUS = (-5.9347681, 54.5889076)
-# MAP_FOCUS = (-102.3016145, 21.8841274) #Old Default?
-# MAP_FOCUS = (-118.5723894,34.3917171)#CodeNinjasValencia
-# MAP_FOCUS = (32.7157, 117.1611)
-# MAP_FOCUS = (-92.1943197, 38.5653437)
-# MAP_FOCUS = (-98.0878917, 30.1914818) # Zap's Hometown
-MAP_FOCUS = (-71.0594587, 42.3614408)  # Boston MA
-LOAD_CACHED_MAP = False
+MAP_LOCATION = None         # (lat, lon) to pin the map somewhere; None = find it from your IP address
+MAP_ZOOM = 15               # starting zoom (higher = closer)
+MAP_ZOOM_MIN = 5            # Up/Down zoom between these; all levels around you are cached for offline use
+MAP_ZOOM_MAX = 18
+MAP_EDGE = 4.0              # brightness of outlines (roads, buildings, coast) on the green map
+MAP_FILL = 0.6              # brightness of the dim fill between them
+MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"   # OpenStreetMap (free, attribution required)
 
-# Open Strett Map settings
-WORLD_MAP_FOCUS = 0.07  # Needed to handle the 50k node limit from OSM
+# Live Pi data: STAT > STATUS shows the CPU temperature as RAD and the battery level as HP (only if the Pi has
+# a battery, e.g. a UPS HAT). DATA > SYSTEM always shows live readings.
+LIVE_STATUS = True
 
-# Google maps:
-MAP_TYPE = "hybrid"  # Select Hybrid if you want labels and roads, satellite if you want imagry only
-MAP_STYLE = "feature:all|geometry.stroke|labels.text.stroke"
-WORLD_MAP_ZOOM = 12
-LOCAL_MAP_ZOOM = 17
-
+# Custom pygame events posted by the radio
 EVENTS = {
     'SONG_END': pygame.USEREVENT + 1,
-    'PLAYPAUSE': pygame.USEREVENT + 2,
-    'HOLOTAPE_END': pygame.USEREVENT + 3
+    'PLAYPAUSE': pygame.USEREVENT + 2
 }
 
-MODULES = {
-    0: "STAT",
-    1: "INV",
-    2: "DATA",
-    3: "MAP",
-    4: "RADIO",
-    5: "BOOT",
-
-}
-
+# Top menu labels, in tab order
 MODULE_TEXT = ["STAT", "INV", "DATA", "MAP", "RADIO"]
 
+# Tab shown at start-up (the boot animation)
 STARTER_MODULE = "boot"
 
+# Keyboard -> action. On the Pi, main.py turns the knobs/encoder into these same key presses.
 ACTIONS = {
     pygame.K_F1: "module_stats",
     pygame.K_F2: "module_items",
@@ -82,7 +75,6 @@ ACTIONS = {
     pygame.K_F4: "module_map",
     pygame.K_F5: "module_radio",
     pygame.K_F6: "module_boot",
-    pygame.K_F7: "module_passcode",
     pygame.K_1: "knob_1",
     pygame.K_2: "knob_2",
     pygame.K_3: "knob_3",
@@ -97,77 +89,11 @@ ACTIONS = {
     pygame.K_KP_MINUS: "zoom_out",
 }
 
+# Rotary-encoder click state on the Pi: which submenu page it selects next, and how many the current tab has
 submenucount = 3
 currentmenu = 1
 
-# Using GPIO.BCM as mode
-# GPIO 23 pin16 reboot
-# GPIO 25 pin 22 blank screen do not use
-GPIO_ACTIONS = {
-    #    19: "module_stats", #GPIO 4
-    #    26: "module_items", #GPIO 14
-    #    16: "module_data", #GPIO 15
-    #	18:	"knob_1", #GPIO 18 Do Not enable messes with the screen.
-    #	18: "knob_2", #GPIO 18 Turns screen off do not use
-    #	7: "knob_3", #GPIO 7
-    #	22: "knob_1", #GPIO 22
-    #	22: "dial_down", #GPIO 22
-    #	25: "dial_up", #GPIO 25
-    #    20: "knob_2", #GPIO 24
-    #	25: "knob_3" #GPIO 23
-}
-#
-# MAP_ICONS = {
-#     "camp": pygame.image.load('images/map_icons/camp.png'),
-#     "factory": pygame.image.load('images/map_icons/factory.png'),
-#     "metro": pygame.image.load('images/map_icons/metro.png'),
-#     "misc": pygame.image.load('images/map_icons/misc.png'),
-#     "monument": pygame.image.load('images/map_icons/monument.png'),
-#     "vault": pygame.image.load('images/map_icons/vault.png'),
-#     "settlement": pygame.image.load('images/map_icons/settlement.png'),
-#     "ruin": pygame.image.load('images/map_icons/ruin.png'),
-#     "cave": pygame.image.load('images/map_icons/cave.png'),
-#     "landmark": pygame.image.load('images/map_icons/landmark.png'),
-#     "city": pygame.image.load('images/map_icons/city.png'),
-#     "office": pygame.image.load('images/map_icons/office.png'),
-#     "sewer": pygame.image.load('images/map_icons/sewer.png'),
-# }
-#
-# AMENITIES = {
-#     'pub': MAP_ICONS['vault'],
-#     'nightclub': MAP_ICONS['vault'],
-#     'bar': MAP_ICONS['vault'],
-#     'fast_food': MAP_ICONS['settlement'],
-#     'cafe': MAP_ICONS['settlement'],
-#     #	'drinking_water': 	MAP_ICONS['sewer'],
-#     'restaurant': MAP_ICONS['settlement'],
-#     'cinema': MAP_ICONS['office'],
-#     'pharmacy': MAP_ICONS['office'],
-#     'school': MAP_ICONS['office'],
-#     'bank': MAP_ICONS['monument'],
-#     'townhall': MAP_ICONS['monument'],
-#     #	'bicycle_parking': 	MAP_ICONS['misc'],
-#     #	'place_of_worship': MAP_ICONS['misc'],
-#     'theatre': MAP_ICONS['office'],
-#     #	'bus_station': 		MAP_ICONS['misc'],
-#     #	'parking': 			MAP_ICONS['misc'],
-#     #	'fountain': 		MAP_ICONS['misc'],
-#     #	'marketplace': 		MAP_ICONS['misc'],
-#     #	'atm': 				MAP_ICONS['misc'],
-#     'misc': MAP_ICONS['misc']
-# }
-#
-# INVENTORY_OLD = [
-#     "Ranger Sequoia",
-#     "Anti-Materiel Rifle ",
-#     "Deathclaw Gauntlet",
-#     "Flamer",
-#     "NCR dogtag",
-#     ".45-70 Gov't(20)",
-#     ".44 Magnum(20)",
-#     "Pulse Grenade (2)"
-# ]
-
+# ---- Pip-Boy content ----
 # Menu Structure: ["Menu item",Quantity,"Image (or folder for animation")","Description text",[["stats_text_1","stats_number_1"],["stats_text_2","stats_number_2"]]],
 
 FOOTER_RADIO = ["", "", "", "", False]
@@ -214,7 +140,7 @@ WEAPONS = [
 FOOTER_WEAPONS = ["WEIGHT 186/200", "CAPS: 35", "AMMO: 500", None, False]
 
 STATS = [
-    ["General", "", "~", "",
+    ["General", "", "", "",
      [["Locations Discovered", 221], ["Locations Cleared", 66, ], ["Days Passed", 80], ["Hours Slept", 36], ["Hours Waiting", 24], ["Caps Found", 18488], ["Most Caps Carried", 3694], ["Junk Collected", 2831], ["Chests Looted", 586], ["Magazines Found", 26], ["Food Eaten", 51], ["Simspacks Taken", 202], ["Rad-X Taken", 43]]],
     ["Quests", "", "", "",
      [["Quests Completed", 82], ["Misc Objectives Completed", 35, ], ["Main Quests Completed", 12], ["Side Quests Completed", 15], ["Brotherhood of Steel Quests Completed", 37], ["Institue Quests Completed", 4], ["Minutemen Quests Completed", 6]]],
@@ -271,6 +197,7 @@ AMMO = [
 ]
 
 FOOTER_TIME = ["DATE", "TIME", "", None, False]
+FOOTER_MAP = ["DATE", "TIME", "© OpenStreetMap contributors", None, False]
 
 QUESTS = [
     ["War Never Changes","","images/quests/war_never_changes","Get to Vault 111. Survive."],
@@ -282,17 +209,6 @@ QUESTS = [
      "Kellogg is dead, and Shaun isn't here with him. I need to search around for some information that may lead me to my son."],
     ["The Glowing Sea","","images/quests/the_glowing_sea",
      "I need to find Virgil, the escaped Institute scientist, somewhere in the Glowing Sea and hope that he can help me reach the Institute."],
-]
-
-SKILLS = [
-    ["Action Boy"],
-    ["Animal Friend"],
-    ["Awareness"],
-    ["Gunslinger"],
-    ["Hacker"],
-    ["Mysterious Stranger"],
-    ["Rifleman"],
-    ["Science"],
 ]
 
 PERKS = [
@@ -322,12 +238,15 @@ PERKS = [
 ]
 
 # Detect if running on a Raspberry Pi
+# (Any Linux PC used to count as a Pi here, which forced fullscreen on desktops.)
 PI = False
-if os.name == "posix":
-    PI = True
-else:
-    PI - False
+try:
+    with open("/sys/firmware/devicetree/base/model") as _model:
+        PI = "Raspberry Pi" in _model.read()
+except OSError:
+    pass
 
+# Fonts, preloaded in sizes 10-33 (pygame.font and freetype versions)
 pygame.font.init()
 RobotoB = {}
 RobotoR = {}
@@ -346,18 +265,17 @@ for x in range(10, 34):
     FreeRobotoR[x] = pygame.freetype.Font('fonts/RobotoCondensed-Regular.ttf', x)
     FreeTechMono[x] = pygame.freetype.Font('fonts/TechMono.ttf', x)
 
-# Get and save volume and station setting
-global VOLUME
+# Restore the saved volume and station
 try:
     VOLUME = float(saved.SAVED_VOLUME)
-except:
+except (AttributeError, ValueError):
     VOLUME = 0.5
-global STATION
 try:
     STATION = int(saved.SAVED_STATION)
-except:
+except (AttributeError, ValueError):
     STATION = 0
 
+# Which parts of the UI frame are hidden (each tab sets these when it is shown; the boot screen hides them all)
 hide_top_menu = False
 hide_submenu = False
 hide_main_menu = False
@@ -365,54 +283,33 @@ hide_footer = False
 
 
 def save_settings():
-    file = open("saved.py", "w")
-    file.write("SAVED_VOLUME = " + str(VOLUME) + "\n" + "SAVED_STATION = " + str(STATION))
+    """Write the current volume and station to saved.py so they survive a restart."""
+    with open("saved.py", "w") as f:
+        f.write("SAVED_VOLUME = " + str(VOLUME) + "\n" + "SAVED_STATION = " + str(STATION))
     print("exiting", "SAVED_VOLUME = ", str(VOLUME), "SAVED_STATION = ", str(STATION))
 
 
 atexit.register(save_settings)
 
-# Glitch the screen up/down
-glitch = False
-glitch_time = 0.1
-glitch_next = 0
+# Set the target frames_per_second (the Pi 5 manages 60 with room to spare; animations are timed in seconds,
+# so changing this changes smoothness, not speed)
+frame_per_second = 60
 
+# Boot animation speeds - the same on the Pi and on a PC
+BOOT_SCROLL_SPEED = 384     # pixels per second for the scrolling wall of boot text (the Pi's speed at 32 fps)
+BOOT_TYPE_TICKS = 32        # typing/cursor-blink steps per second on the PIP-OS screen (the Pi's original rate)
+SHOW_FPS = False            # True: print the real frame rate to the terminal every 2 seconds (check it on the Pi)
 
+# Radio waveform display
+waveform_frequency = 48000  # sample rate of the radio OGG files (all should match to stay in sync)
+waveform_rate = 48          # pixels the waveform scrolls per redraw - effectively a zoom (250 max, ~real time)
+waveform_fps = 16           # waveform redraws per second (fixed, not tied to the frame rate; higher = slower song loading)
 
-#
-# # Force caching waveforms
-# # This can take a very long time on a Raspberry Pi or fail completely if the song is too long.
-# # I recommend running on a PC first.
-# force_caching = False
-#
-# # Generate waveforms at song load
-# do_not_use_cache = True
+# Your own settings (user_settings.py, next to this file) override everything above
+try:
+    from user_settings import *   # noqa: F401,F403
+except ImportError:
+    pass
 
-# Set the target frames_per_second
-frame_per_second = 32
-fps_rate = (1/frame_per_second)
-
-# Waveform related:
-waveform_frequency = 48000  # All your OGG files should be this rate to keep things in sync
-
-# This is the amount of pixel scrolling the waveform does per frame. It is basically a zoom control
-# A setting of 250 is the max, and close to a real-time view
-waveform_rate = 48
-
-# Setting this value too high will greatly delay song waveform generation
-waveform_fps = int(frame_per_second / 2)
+# Derived values (after user_settings, so they follow any overrides)
 frame_skip = int(waveform_frequency / (waveform_fps * waveform_rate))
-
-CURRENT_SONG = None
-
-# Holotape related:
-holotape_generic = "images\inventory\holotape"
-
-# slow code debugger
-# debug_time = time.time()
-# time_past = time.time() - debug_time
-# if time_past:
-#     max_fps = int(1 / time_past)
-#     print("Holotape render took:", time_past, "max fps:", max_fps)
-
-

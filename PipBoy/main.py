@@ -1,150 +1,91 @@
 #!/usr/bin/python3
+"""Pip-Boy 3000 Mk IV - start here: python3 main.py"""
 
 import os
-import pygame
-import optparse
-import sys
-import settings
 import time
-from gpiozero import RotaryEncoder, Button
-from signal import pause
-from evdev import UInput, ecodes as e
 
-# Ensure uinput module is loaded and set permissions
-os.system('sudo modprobe uinput')
-os.system('sudo chmod 666 /dev/uinput')
+# Centre the window on a desktop (must be set before pygame starts)
+os.environ["SDL_VIDEO_WINDOW_POS"] = "center"
+os.environ["SDL_VIDEO_CENTERED"] = "1"
 
-# Setup evdev UInput device for GPIO actions
-ui = UInput()
+import pygame
+import settings
 
-# Rotary Encoder GPIO setup
-encoder = RotaryEncoder(a=12, b=16)
-encoder_button = Button(20)  # Using GPIO 20 for encoder click
 
-# Define rotary encoder callback
-def rotary_callback():
-    global last_rotary_event
-    if time.time() - last_rotary_event < 0.1:
-        return
-    last_rotary_event = time.time()
-    
-    if encoder.steps > 0:
-        print("Rotated left")
-        ui.write(e.EV_KEY, e.KEY_UP, 1)
-        ui.write(e.EV_KEY, e.KEY_UP, 0)
-    elif encoder.steps < 0:
-        print("Rotated right")
-        ui.write(e.EV_KEY, e.KEY_DOWN, 1)
-        ui.write(e.EV_KEY, e.KEY_DOWN, 0)
-    ui.syn()
-    encoder.steps = 0
+def setup_pi_controls():
+    """On the Pi, the rotary encoder and the five knob positions are read with gpiozero and turned into the
+    same key presses the keyboard gives (posted straight into pygame, so no virtual keyboard, uinput or sudo
+    is needed). The game itself only ever sees keys.
+    Pins (BCM): encoder A=12, B=16, click=20; knob F1-F5 = 5, 6, 13, 19, 26."""
+    from gpiozero import RotaryEncoder, Button
 
-# Attach the rotary encoder callback
-encoder.when_rotated = rotary_callback
-last_rotary_event = time.time()
+    def press(key):
+        try:
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="", scancode=0))
+        except pygame.error:
+            pass                    # pygame not started yet: ignore controls touched during start-up
 
-# Define encoder button callback
-def encoder_button_callback():
-    global last_button_event
-    if time.time() - last_button_event < 0.5:
-        return
-    last_button_event = time.time()
-    
-    print("Encoder button pressed")
-    # Increment currentmenu
-    settings.currentmenu += 1
-    if settings.currentmenu > settings.submenucount:
-        settings.currentmenu = 1
-    # Send the corresponding key press
-    ui.write(e.EV_KEY, e.KEY_1 + (settings.currentmenu - 1), 1)
-    ui.write(e.EV_KEY, e.KEY_1 + (settings.currentmenu - 1), 0)
-    ui.syn()
-    print(f"Current menu: {settings.currentmenu}, Submenu count: {settings.submenucount}")
+    last = {"rotary": 0.0, "button": 0.0, "knob": 0.0}
 
-# Attach the encoder button callback
-encoder_button.when_pressed = encoder_button_callback
-last_button_event = time.time()
+    def debounced(name, seconds):
+        """True if enough time has passed since this control last fired."""
+        now = time.time()
+        if now - last[name] < seconds:
+            return False
+        last[name] = now
+        return True
 
-# Additional knob GPIO setup
-knob_buttons = {
-    5: e.KEY_F1,
-    6: e.KEY_F2,
-    13: e.KEY_F3,
-    19: e.KEY_F4,
-    26: e.KEY_F5,
-}
+    # Rotary encoder: turning it scrolls the list / zooms the map (up/down arrow keys)
+    encoder = RotaryEncoder(a=12, b=16)
 
-# Define knob button callback
-def knob_button_callback(button):
-    global last_knob_event
-    if time.time() - last_knob_event < 0.1:
-        return
-    last_knob_event = time.time()
-    
-    pin = button.pin.number
-    key = knob_buttons[pin]
-    key_name = pygame.key.name(key)
-    print(f"Knob button on GPIO {pin} pressed, sending key {key_name}")
-    ui.write(e.EV_KEY, key, 1)
-    ui.write(e.EV_KEY, key, 0)
-    ui.syn()
-    print(f"Sent {key_name} key")
+    def on_rotate():
+        if debounced("rotary", 0.1):
+            if encoder.steps > 0:
+                press(pygame.K_UP)
+            elif encoder.steps < 0:
+                press(pygame.K_DOWN)
+        encoder.steps = 0
+    encoder.when_rotated = on_rotate
 
-# Attach the knob button callbacks
-for pin, key in knob_buttons.items():
-    button = Button(pin)
-    button.when_pressed = lambda button=button: knob_button_callback(button)
+    # Encoder click: step to the next sub-menu (keys 1, 2, 3...) and wrap around
+    encoder_button = Button(20)
 
-last_knob_event = time.time()
+    def on_click():
+        if debounced("button", 0.5):
+            settings.currentmenu += 1
+            if settings.currentmenu > settings.submenucount:
+                settings.currentmenu = 1
+            press(pygame.K_1 + settings.currentmenu - 1)
+    encoder_button.when_pressed = on_click
 
-# Pygame setup
-parser = optparse.OptionParser(usage='python %prog -c True\nor:\npython %prog -c True', version="0.0.1", prog=sys.argv[0])
-parser.add_option('-c', '--cached-map', action="store_true", help="Loads the cached map file stored in map.cache", dest="load_cached", default=False)
-options, args = parser.parse_args()
+    # Knob positions: one per top tab (F1 STAT ... F5 RADIO)
+    knob_keys = {5: pygame.K_F1, 6: pygame.K_F2, 13: pygame.K_F3, 19: pygame.K_F4, 26: pygame.K_F5}
+    knob_buttons = []
+    for pin, key in knob_keys.items():
+        button = Button(pin)
+        button.when_pressed = lambda key=key: debounced("knob", 0.1) and press(key)
+        knob_buttons.append(button)
 
-try:
-    import RPi.GPIO as GPIO
-    settings.GPIO_AVAILABLE = True
-except Exception:
-    _, err, _ = sys.exc_info()
-    print("GPIO UNAVAILABLE (%s)" % err)
-    settings.GPIO_AVAILABLE = False
+    # Keep references alive: gpiozero stops calling back once these objects are garbage-collected
+    return encoder, encoder_button, knob_buttons
 
-if settings.GPIO_AVAILABLE:
-    pass
 
-try:
-    pygame.mixer.pre_init(44100, -16, 2, 512)
-    settings.SOUND_ENABLED = True
-except Exception as e:
-    settings.SOUND_ENABLED = False
+# Hardware controls only exist on the Pi; a desktop uses the keyboard directly
+pi_controls = None
+if settings.PI:
+    try:
+        pi_controls = setup_pi_controls()
+    except Exception as err:
+        print("Pi controls unavailable (%s) - using the keyboard only" % err)
+
+# Sound: ask for low-latency audio before pygame starts the mixer
+pygame.mixer.pre_init(44100, -16, 2, 512)
+settings.SOUND_ENABLED = True
 
 from pypboy.core import Pypboy
 
-def main():
-    pygame.init()
-    screen = pygame.display.set_mode((480, 320), pygame.FULLSCREEN)
-    pygame.display.set_caption('Pip-Boy 3000 MK IV')
-    running = True
-    current_module = None
-
-    while running:
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
-            elif event.type == pygame.KEYDOWN:
-                print(f"Key pressed: {pygame.key.name(event.key)}")  # Debug print
-                if event.key in [pygame.K_F1, pygame.K_F2, pygame.K_F3, pygame.K_F4, pygame.K_F5, pygame.K_F6]:
-                    action = settings.ACTIONS.get(event.key)
-                    current_module = action
-                    handle_top_menu(action.split('_')[1])
-
-        pygame.display.flip()
-
-    pygame.quit()
-
 if __name__ == "__main__":
     boy = Pypboy('Pip-Boy 3000 MK IV', settings.WIDTH, settings.HEIGHT)
-    print("RUN")
     boy.run()
-    main()
+    # run() returns when the window is closed or the process is told to stop (e.g. SIGTERM at shutdown)
+    pygame.quit()

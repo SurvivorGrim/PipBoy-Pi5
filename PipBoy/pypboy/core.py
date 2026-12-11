@@ -1,10 +1,7 @@
-import time
-
 import pygame
 import game
 import pypboy.ui
 import settings
-from math import atan2, pi, degrees
 
 from pypboy.modules import data
 from pypboy.modules import items
@@ -12,41 +9,30 @@ from pypboy.modules import stats
 from pypboy.modules import boot
 from pypboy.modules import map
 from pypboy.modules import radio
-#from pypboy.modules import passcode
 
-if settings.GPIO_AVAILABLE:
-    import RPi.GPIO as GPIO
+# How many sub-pages each top tab has (the Pi's encoder click cycles through them)
+SUBMENU_COUNT = {pygame.K_F1: 3, pygame.K_F2: 5, pygame.K_F3: 3, pygame.K_F4: 1, pygame.K_F5: 1}
+
+# Radio keys go straight to the radio, whichever tab is showing
+RADIO_KEYS = (pygame.K_PAGEUP, pygame.K_PAGEDOWN,   # volume up / down
+              pygame.K_INSERT)                      # radio off / on
 
 
 class Pypboy(game.core.Engine):
-    currentModule = 0
-    prev_fps_time = 0
+    """The whole Pip-Boy: owns the screen, the always-on effects and the top-level tabs (modules)."""
 
     def __init__(self, *args, **kwargs):
-        # Support rescaling
-        # if hasattr(settings, 'OUTPUT_WIDTH') and hasattr(settings, 'OUTPUT_HEIGHT'):
-        #     self.rescale = False
-
-        # Initialize modules
         super(Pypboy, self).__init__(*args, **kwargs)
-        self.init_persitant()
+        self.init_persistent()
         self.init_modules()
 
-        self.gpio_actions = {}
-        # if settings.GPIO_AVAILABLE:
-        # self.init_gpio_controls()
-
-        self.prev_fps_time = 0
-
-    def init_persitant(self):
-        # self.background = pygame.image.load('images/background.png')
-        overlay = pypboy.ui.Overlay()
-        self.root_persitant.add(overlay)
-        scanlines = pypboy.ui.Scanlines()
-        self.root_persitant.add(scanlines)
-        pass
+    def init_persistent(self):
+        """Effects drawn on top of every screen: the static line pattern and the sweeping glow band."""
+        self.root_persitant.add(pypboy.ui.Overlay())
+        self.root_persitant.add(pypboy.ui.Scanlines())
 
     def init_modules(self):
+        """Create every tab once, then show the start screen."""
         self.modules = {
             "radio": radio.Module(self),
             "map": map.Module(self),
@@ -54,123 +40,62 @@ class Pypboy(game.core.Engine):
             "items": items.Module(self),
             "stats": stats.Module(self),
             "boot": boot.Module(self),
-#            "passcode": passcode.Module(self)
         }
-        self.switch_module(settings.STARTER_MODULE)  # Set the start screen
-
-    def init_gpio_controls(self):
-        for pin in settings.gpio_actions.keys():
-            print("Initialing pin %s as action '%s'" % (pin, settings.gpio_actions[pin]))
-            GPIO.setup(pin, GPIO.IN, pull_up_down=GPIO.PUD_UP)
-            self.gpio_actions[pin] = settings.gpio_actions[pin]
-
-    def check_gpio_input(self):
-        for pin in self.gpio_actions.keys():
-            if GPIO.input(pin) == False:
-                self.handle_action(self.gpio_actions[pin])
-
-    # def render(self):
-    #     super(Pypboy, self).render()
-    #     if hasattr(self, 'active'):
-    #         self.active.render()
+        self.switch_module(settings.STARTER_MODULE)
 
     def switch_module(self, module):
-        # if not settings.hide_top_menu:
-        if module in self.modules:
-            if hasattr(self, 'active'):
-                self.active.handle_action("pause")
-                self.remove(self.active)
-            self.active = self.modules[module]
-            self.active.parent = self
-            self.active.handle_action("resume")
-            self.add(self.active)
-        else:
+        """Pause the current tab and show another one."""
+        if module not in self.modules:
             print("Module '%s' not implemented." % module)
+            return
+        if hasattr(self, 'active'):
+            self.active.handle_action("pause")
+            self.remove(self.active)
+        self.active = self.modules[module]
+        self.active.parent = self
+        self.active.handle_action("resume")
+        self.add(self.active)
 
     def handle_action(self, action):
+        """'module_xxx' switches tabs; anything else goes to the current tab."""
         if action.startswith('module_'):
             self.switch_module(action[7:])
-        else:
-            if hasattr(self, 'active'):
-                self.active.handle_action(action)
+        elif hasattr(self, 'active'):
+            self.active.handle_action(action)
 
     def handle_event(self, event):
-        if event.type == pygame.KEYDOWN:  # Some key has been pressed
-            # Persistent Events:
-            if event.key == pygame.K_F1:
-                settings.submenucount = 3
-                settings.currentmenu = 1
-            elif event.key == pygame.K_F2:
-                settings.submenucount = 5
-                settings.currentmenu = 1
-            elif event.key == pygame.K_F3:
-                settings.submenucount = 2
-                settings.currentmenu = 1
-            elif event.key == pygame.K_F4:
-                settings.submenucount = 1
-                settings.currentmenu = 1
-            elif event.key == pygame.K_F5:
-                settings.submenucount = 1
+        """Global keys and events. (run() also passes every event to the current tab.)"""
+        if event.type == pygame.KEYDOWN:
+            if event.key in SUBMENU_COUNT:
+                settings.submenucount = SUBMENU_COUNT[event.key]
                 settings.currentmenu = 1
 
-            if event.key == pygame.K_ESCAPE:  # ESC
+            if event.key == pygame.K_ESCAPE:
                 self.running = False
-
-            elif event.key == pygame.K_PAGEUP:  # Volume up
+            elif event.key in RADIO_KEYS:
                 settings.radio.handle_radio_event(event)
-            elif event.key == pygame.K_PAGEDOWN:  # Volume down
-                settings.radio.handle_radio_event(event)
-            elif event.key == pygame.K_END:  # Next Song
-                settings.radio.handle_radio_event(event)
-            elif event.key == pygame.K_HOME:  # Prev Song
-                settings.radio.handle_radio_event(event)
-            elif event.key == pygame.K_DELETE:
-                settings.radio.handle_radio_event(event)
-            elif event.key == pygame.K_INSERT:
-                settings.radio.handle_radio_event(event)
-            else:
-                if event.key in settings.ACTIONS:  # Check action based on key in settings
-                    self.handle_action(settings.ACTIONS[event.key])
+            elif event.key in settings.ACTIONS:
+                self.handle_action(settings.ACTIONS[event.key])
 
         elif event.type == pygame.QUIT:
             self.running = False
 
-        elif event.type == settings.EVENTS['SONG_END']:
-            if settings.SOUND_ENABLED:
-                if hasattr(settings, 'radio'):
-                    settings.radio.handle_radio_event(event)
-        elif event.type == settings.EVENTS['PLAYPAUSE']:
-            if settings.SOUND_ENABLED:
-                if hasattr(settings, 'radio'):
-                    settings.radio.handle_radio_event(event)
-        else:
-            if hasattr(self, 'active'):
-                self.active.handle_event(event)
-
-    def inRange(self, angle, init, end):
-        return (angle >= init) and (angle < end)
+        elif event.type in (settings.EVENTS['SONG_END'], settings.EVENTS['PLAYPAUSE']):
+            if settings.SOUND_ENABLED and hasattr(settings, 'radio'):
+                settings.radio.handle_radio_event(event)
 
     def run(self):
+        """Main loop: wait for the next frame, handle input, draw."""
         self.running = True
         while self.running:
-            self.check_gpio_input()
+            self.tick()
             for event in pygame.event.get():
                 self.handle_event(event)
                 if hasattr(self, 'active'):
                     self.active.handle_event(event)
-
-            # slow code debugger
-            # debug_time = time.time()
-
             self.render()
-            #
-            # time_past = time.time() - debug_time
-            # if time_past:
-            #     max_fps = int(1 / time_past)
-            #     print("self.render took:", time_past, "max fps:", max_fps)
 
         try:
             pygame.mixer.quit()
         except Exception as e:
             print(e)
-

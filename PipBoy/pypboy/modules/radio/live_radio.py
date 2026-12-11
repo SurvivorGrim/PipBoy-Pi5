@@ -24,17 +24,19 @@ import settings
 
 # Now-playing state shared between the station, the waveform thread and the Animation sprite
 song = None            # file being played (None = radio off)
-song_id = 0            # bumped on every play_song(), so the thread knows a new waveform is needed
+song_id = 0            # bumped on every play(), so the thread knows a new waveform is needed
 start_pos = 0          # seconds into the song where playback started
 song_length = 0        # seconds
-waveform = []          # one y value (0-200) per waveform step; [] while being generated
-waveform_length = 0
-holotape = None        # file of the holotape playing (None = the radio has the speaker)
+waveform = None        # the song's sound as mono samples (numpy int16); None while being decoded
+sample_rate = 44100    # samples per second in `waveform` (the mixer's rate)
+peak = 1               # loudest sample in the song, to scale the line
+holotape = None        # file of the holotape playing or being inserted (None = the radio has the speaker)
+holotape_pending = None    # (file, footer text) waiting for the insert sound to finish
 
 
 def generate_waveform():
-    """Background thread: whenever a new song starts, decode it and turn it into a waveform."""
-    global waveform, waveform_length
+    """Background thread: whenever a new song starts, decode it to mono samples for the waveform display."""
+    global waveform, sample_rate, peak
     done_id = 0
     while True:
         current, current_id = song, song_id
@@ -44,16 +46,14 @@ def generate_waveform():
         done_id = current_id
         print("Generating waveform for", current)
 
-        # Every frame_skip'th sample, scaled to 0-200
-        amplitude = pygame.sndarray.array(pygame.mixer.Sound(current)).flatten()[::settings.frame_skip]
-        amplitude = amplitude.astype('float64')
-        spread = max(np.ptp(amplitude), 1)
-        amplitude = (200 * (amplitude - np.min(amplitude)) / spread).astype(int)
-
-        # Publish only if the song hasn't changed meanwhile. 200 flat steps lead in.
+        samples = pygame.sndarray.array(pygame.mixer.Sound(current))
+        if samples.ndim == 2:                       # stereo: average the channels
+            samples = ((samples[:, 0].astype(np.int32) + samples[:, 1]) // 2).astype(np.int16)
+        # Publish only if the song hasn't changed meanwhile
         if song_id == current_id:
-            waveform = [100] * 200 + list(amplitude)
-            waveform_length = len(waveform)
+            sample_rate = pygame.mixer.get_init()[0]
+            peak = max(int(np.abs(samples.astype(np.int32)).max()), 1)
+            waveform = samples
 
 
 waveform_thread = threading.Thread(target=generate_waveform, daemon=True)
@@ -67,14 +67,15 @@ class Module(pypboy.SubModule):
         super(Module, self).__init__(*args, **kwargs)
         self.audiofolders = 'sounds/radio/'
 
-        self.grid = Grid()
-        self.grid.rect[0] = 260
+        # The graph fills the space right of the station list; the waveform sits inside its axes
+        self.grid = Grid(250, 160)
+        self.grid.rect[0] = 215
         self.grid.rect[1] = 40
         self.add(self.grid)
 
-        self.animation = Animation()
-        self.animation.rect[0] = 270
-        self.animation.rect[1] = 15
+        self.animation = Animation(234, 140)
+        self.animation.rect[0] = 216
+        self.animation.rect[1] = 44
         self.add(self.animation)
 
         # One RadioStation per folder; the station list is the menu
@@ -112,8 +113,9 @@ class Module(pypboy.SubModule):
 
     def select_station(self, station):
         """Tune to station number `station` (an "off" station silences the radio). Stops any holotape."""
-        global holotape
+        global holotape, holotape_pending
         holotape = None
+        holotape_pending = None
         self.active_station = self.stations[station]
         settings.STATION = station
         self.paused = False
@@ -122,16 +124,25 @@ class Module(pypboy.SubModule):
         else:
             self.active_station.tune(static=True)
 
-    def play_holotape(self, path, title):
-        """Play a holotape from the start, interrupting the station."""
-        global holotape
+    def play_holotape(self, path, title, delay=0):
+        """Play a holotape from the start, interrupting the station. With a delay (the insert sound), the radio
+        goes quiet first and the tape starts when the HOLOTAPE_START event arrives."""
+        global holotape, holotape_pending
         holotape = path
-        play(path, 0, title)
+        if delay <= 0:
+            holotape_pending = None
+            play(path, 0, title)
+            return
+        radio_off()
+        settings.FOOTER_RADIO[0] = title
+        holotape_pending = (path, title)
+        pygame.time.set_timer(settings.EVENTS['HOLOTAPE_START'], int(delay * 1000), 1)
 
     def stop_holotape(self):
         """Holotape over (finished or stopped): back to the station, if one was on."""
-        global holotape
+        global holotape, holotape_pending
         holotape = None
+        holotape_pending = None
         station = self.active_station
         if station and not station.off and not self.paused:
             station.tune(static=True)
@@ -144,6 +155,11 @@ class Module(pypboy.SubModule):
         station = self.active_station
         if event.type == pygame.KEYDOWN and event.key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN):
             change_volume(+0.05 if event.key == pygame.K_PAGEUP else -0.05)
+        elif event.type == settings.EVENTS['HOLOTAPE_START']:
+            # Insert sound finished: start the tape (unless it was ejected or replaced meanwhile)
+            if holotape_pending and holotape_pending[0] == holotape:
+                path, title = holotape_pending
+                self.play_holotape(path, title)
         elif event.type == settings.EVENTS['SONG_END']:
             # Stopping or replacing a song also fires SONG_END: only act if nothing is playing now.
             if not song or pygame.mixer.music.get_busy():
@@ -213,19 +229,18 @@ class Module(pypboy.SubModule):
 
 def radio_off():
     """Silence: stop the music, flat-line the waveform, clear the footer."""
-    global song, start_pos, waveform, waveform_length
+    global song, start_pos, waveform
+    song = None                     # first, so the SONG_END the stop causes is ignored
     pygame.mixer.music.stop()
-    song = None
     start_pos = 0
-    waveform = []
-    waveform_length = 0
+    waveform = None
     settings.FOOTER_RADIO[0] = ""
 
 
 def play(path, offset, footer, length=None):
     """Start streaming `path` from `offset` seconds, publishing it as the now-playing song (the waveform thread
     picks it up) with `footer` as the footer text."""
-    global song, song_id, start_pos, song_length, waveform, waveform_length
+    global song, song_id, start_pos, song_length, waveform
     if not settings.SOUND_ENABLED:
         return
     if length is None:
@@ -233,8 +248,7 @@ def play(path, offset, footer, length=None):
             length = mutagen.File(path).info.length
         except (AttributeError, mutagen.MutagenError):
             length = 0
-    waveform = []
-    waveform_length = 0
+    waveform = None
     song = path
     start_pos = offset
     song_length = length
@@ -258,18 +272,19 @@ def change_volume(step):
 
 
 class Animation(game.Entity):
-    """The waveform display: scrolls the current song's waveform in step with playback (waveform_fps redraws/s)."""
+    """The waveform display, like an oscilloscope: a thin line tracing the actual sound at this moment of the
+    song (waveform_fps redraws a second)."""
+    SAMPLES_PER_PIXEL = 8       # ~1/25 s of sound across the display: a few wiggles of the music
 
-    def __init__(self):
+    def __init__(self, width, height):
         super(Animation, self).__init__()
-        self.width, self.height = 150, 150
+        self.width, self.height = width, height
         self.image = pygame.Surface((self.width, self.height))
         self.animation_time = 1 / settings.waveform_fps
         self.prev_time = 0
-        self.index = 0
 
     def flat_line(self):
-        pygame.draw.line(self.image, settings.bright, [0, self.height / 2], [self.width, self.height / 2], 2)
+        pygame.draw.line(self.image, settings.bright, (0, self.height // 2), (self.width - 1, self.height // 2))
 
     def render(self, *args, **kwargs):
         now = time.time()
@@ -278,45 +293,43 @@ class Animation(game.Entity):
         self.prev_time = now
         self.image.fill((0, 0, 0))
 
+        samples = waveform
         if not song:
             self.flat_line()
-        elif waveform:
-            # Position in the song (start offset + time since play) -> position in the waveform
+        elif samples is not None:
+            # Where we are in the song -> the samples being heard now, averaged down to one per pixel
             song_time = start_pos + pygame.mixer.music.get_pos() / 1000.0
-            self.index = int(song_time / song_length * waveform_length) if song_length else 0
-            if self.index >= waveform_length:
-                self.index = 0
-
-            points = [(0, waveform[self.index])]
-            points += list(enumerate(waveform[self.index + 1:self.index + 1 + self.width]))
-            if len(points) > 1:
-                pygame.draw.lines(self.image, settings.bright, False, points, 2)
+            step = self.SAMPLES_PER_PIXEL
+            first = int(song_time * sample_rate)
+            window = samples[first:first + self.width * step]
+            if len(window) < self.width * step:
+                self.flat_line()            # the very end of the song
+                return
+            values = window.reshape(self.width, step).mean(axis=1)
+            middle = self.height / 2.0
+            ys = middle - values * ((middle - 2) / peak)
+            pygame.draw.aalines(self.image, settings.bright, False, list(zip(range(self.width), ys.tolist())))
         else:
-            # Waveform still being generated
+            # Song still being decoded
             self.flat_line()
-            settings.FreeRobotoB[18].render_to(self.image, (5, 106), "Locking onto signal...", settings.dim)
+            settings.FreeRobotoB[18].render_to(self.image, (5, self.height // 2 + 20), "Locking onto signal...", settings.dim)
 
 
 class Grid(game.Entity):
-    """The tick-marked axes around the waveform, drawn once."""
+    """The tick-marked axes along the bottom and right of the waveform, drawn once: a long tick every 15 px,
+    short ones every 5 px."""
 
-    def __init__(self):
+    def __init__(self, width, height):
         super(Grid, self).__init__()
-        self.image = pygame.Surface((210, 150))
+        self.image = pygame.Surface((width, height))
         self.image.fill((0, 0, 0))
-        bottom = self.image.get_rect().bottom
-        right = self.image.get_rect().right
-
-        pygame.draw.lines(self.image, settings.light, False, [(0, 268), (268, 268), (268, 0)], 3)
-
-        # Long ticks every 15 px along the bottom and right edges, then short ticks every 5 px
-        for length, count, last in ((14, 10, 1), (9, 30, 3)):
-            step = int(self.image.get_rect().height / count)
-            pos = 0
-            for _ in range(count - last + 1):
-                pos += step
-                pygame.draw.line(self.image, settings.light, (pos, bottom), (pos, bottom - length), 2)
-                pygame.draw.line(self.image, settings.light, (right, pos), (right - length, pos), 2)
+        bottom, right = height - 1, width - 1
+        for pos in range(15, width - 4, 5):         # (both rows start clear of the corner)
+            length = 14 if pos % 15 == 0 else 9
+            pygame.draw.line(self.image, settings.light, (right - pos, bottom), (right - pos, bottom - length), 2)
+        for pos in range(15, height - 4, 5):
+            length = 14 if pos % 15 == 0 else 9
+            pygame.draw.line(self.image, settings.light, (right, bottom - pos), (right - length, bottom - pos), 2)
 
 
 class RadioStation(object):

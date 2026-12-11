@@ -100,7 +100,7 @@ class Pypboy(game.core.Engine):
         elif event.type == pygame.QUIT:
             self.running = False
 
-        elif event.type in (settings.EVENTS['SONG_END'], settings.EVENTS['PLAYPAUSE']):
+        elif event.type in (settings.EVENTS['SONG_END'], settings.EVENTS['PLAYPAUSE'], settings.EVENTS['HOLOTAPE_START']):
             if settings.SOUND_ENABLED and hasattr(settings, 'radio'):
                 settings.radio.handle_radio_event(event)
 

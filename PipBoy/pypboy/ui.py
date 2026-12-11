@@ -173,6 +173,8 @@ class Overlay(game.Entity):
 
 class SubMenu(game.Entity):
     """The row of page names under the tab bar (e.g. STATUS SPECIAL PERKS). The owning module sets .menu."""
+    MARGIN = 18      # space before the first name (and after the last)
+    GAP = 16         # space between names
 
     def __init__(self):
         super(SubMenu, self).__init__((480, 30))
@@ -192,43 +194,30 @@ class SubMenu(game.Entity):
             self.saved_module = None
 
     def select(self, module):
-        """Highlight page `module` and redraw the bar. If the names don't all fit (INV has 8 pages), the bar
-        slides sideways to keep the selected one in view, like the in-game Pip-Boy."""
+        """Highlight page `module` and redraw the bar: names evenly spaced, the same on every tab. If they don't
+        all fit, the bar slides sideways to keep the selected one in view, like the in-game Pip-Boy."""
         self.selected = module
         self.image.fill(settings.black)
         if settings.hide_submenu:
             return
-        labels = []
-        for m in self.menu:
-            # Pad each name with spaces until it is at least 54 px wide
-            padding = 1
-            text_width = 0
-            while text_width < 54:
-                spaces = " " * (2 * padding - 1)
-                text = settings.RobotoR[14].render("%s%s%s" % (spaces, m, spaces), True, settings.mid, (0, 0, 0))
-                text_width = text.get_size()[0]
-                padding += 1
-            if m == self.selected:
-                text = settings.RobotoR[14].render("%s%s%s" % (spaces, m, spaces), True, settings.bright, (0, 0, 0))
-            labels.append((m, text))
-
-        left, right = 18, self.image.get_width() - 10
-        total = sum(text.get_width() for m, text in labels)
-        textoffset = left
-        if left + total > right:
+        font = settings.RobotoR[14]
+        labels = [(m, font.render(m, True, settings.bright if m == self.selected else settings.mid, (0, 0, 0)))
+                  for m in self.menu]
+        total = sum(text.get_width() for m, text in labels) + self.GAP * (len(labels) - 1)
+        x = self.MARGIN
+        right = self.image.get_width() - self.MARGIN
+        if x + total > right:
             # Centre the selection, without leaving a gap at either end
             before = 0
             for m, text in labels:
                 if m == self.selected:
-                    centre = before + text.get_width() // 2
                     break
-                before += text.get_width()
-            else:
-                centre = 0
-            textoffset = max(right - total, min(left, self.image.get_width() // 2 - centre))
+                before += text.get_width() + self.GAP
+            centre = before + text.get_width() // 2
+            x = max(right - total, min(self.MARGIN, self.image.get_width() // 2 - centre))
         for m, text in labels:
-            self.image.blit(text, (textoffset, 0))
-            textoffset += text.get_width()
+            self.image.blit(text, (x, 0))
+            x += text.get_width() + self.GAP
 
 
 class Footer(game.Entity):
@@ -423,8 +412,9 @@ class Menu(game.Entity):
             print("Menu image %r not loaded: %s" % (image_url, err))
 
     def draw_details(self, item):
-        """Description text and/or stat rows for the selected item, in this menu's box."""
-        x, y, width = self.box
+        """Description text and/or stat rows for the selected item: in this menu's box under the picture, or at
+        the top (settings.STATS_BOX) for items without a picture."""
+        x, y, width = self.box if len(item) > 2 and item[2] else settings.STATS_BOX
         self.descriptionbox = pygame.Surface((width, 250))
         box_pos = (x, y)
 

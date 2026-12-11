@@ -2,6 +2,7 @@
 """Pip-Boy 3000 Mk IV - start here: python3 main.py"""
 
 import os
+import threading
 import time
 
 # Centre the window on a desktop (must be set before pygame starts)
@@ -25,7 +26,8 @@ def setup_pi_controls():
         except pygame.error:
             pass                    # pygame not started yet: ignore controls touched during start-up
 
-    last = {"rotary": 0.0, "button": 0.0, "knob": 0.0}
+    last = {"rotary": 0.0, "button": 0.0}
+    KNOB_SETTLE = 0.05          # seconds the tab knob must be still before its position counts
 
     def debounced(name, seconds):
         """True if enough time has passed since this control last fired."""
@@ -68,13 +70,37 @@ def setup_pi_controls():
     encoder_button.when_held = on_hold
     encoder_button.when_released = on_release
 
-    # Knob positions: one per top tab (F1 STAT ... F5 RADIO)
+    # Knob positions: one per top tab (F1 STAT ... F5 RADIO).
+    # Turning the knob opens one contact and closes the next, and both can chatter for a few milliseconds.
+    # So instead of acting on each edge (a chattering MAP contact used to swallow the RADIO one that followed),
+    # every edge restarts a short timer, and once the knob has been still for KNOB_SETTLE seconds the closed
+    # position is read and its tab shown, if it changed.
     knob_keys = {5: pygame.K_F1, 6: pygame.K_F2, 13: pygame.K_F3, 19: pygame.K_F4, 26: pygame.K_F5}
-    knob_buttons = []
-    for pin, key in knob_keys.items():
-        button = Button(pin)
-        button.when_pressed = lambda key=key: debounced("knob", 0.1) and press(key)
-        knob_buttons.append(button)
+    knob_buttons = {Button(pin): key for pin, key in knob_keys.items()}
+    knob = {"timer": None, "key": None, "lock": threading.Lock()}
+
+    def knob_position():
+        closed = [key for button, key in knob_buttons.items() if button.is_pressed]
+        return closed[0] if len(closed) == 1 else None
+
+    def knob_settled():
+        key = knob_position()
+        if key is not None and key != knob["key"]:
+            knob["key"] = key
+            press(key)
+
+    def knob_moved():
+        with knob["lock"]:
+            if knob["timer"]:
+                knob["timer"].cancel()
+            knob["timer"] = threading.Timer(KNOB_SETTLE, knob_settled)
+            knob["timer"].daemon = True
+            knob["timer"].start()
+
+    knob["key"] = knob_position()        # where the knob sits at start-up (the start screen is shown anyway)
+    for button in knob_buttons:
+        button.when_pressed = knob_moved
+        button.when_released = knob_moved
 
     # Keep references alive: gpiozero stops calling back once these objects are garbage-collected
     return encoder, encoder_button, knob_buttons

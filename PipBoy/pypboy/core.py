@@ -45,7 +45,8 @@ class Pypboy(game.core.Engine):
     def init_persistent(self):
         """Effects drawn on top of every screen: the static line pattern and the sweeping glow band."""
         self.root_persitant.add(pypboy.ui.Overlay())
-        self.root_persitant.add(pypboy.ui.Scanlines())
+        if getattr(settings, "SCANLINE_BAND", True):
+            self.root_persitant.add(pypboy.ui.Scanlines())
 
     def init_modules(self):
         """Create every tab once, then show the start screen."""
@@ -138,6 +139,7 @@ class Pypboy(game.core.Engine):
 
     def wake(self):
         self.sleeping = False
+        self.last_frame = None          # the screen was blanked: send the whole picture again
         if self.hum:
             self.hum.unpause()
 

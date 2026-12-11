@@ -1,7 +1,6 @@
 """Example personal settings. Copy this file to user_settings.py and change what you like - any name from
 settings.py can be set here, and updates never overwrite user_settings.py."""
 
-# name = "Fally_Boi"
 # THEME = "amber"                        # "green", "amber", "blue", "white", or your own (r, g, b)
 # CRT_EFFECTS = False                    # no screen flicker / dark corners
 # HUM_VOLUME = 0                         # no background hum

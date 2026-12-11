@@ -78,28 +78,99 @@ sudo reboot
 
 ## Install or Update the PipBoy Software
 
-One command does both - on a fresh Pi it installs everything, on an existing PipBoy it updates it in place.
-SSH into the Pi (`ssh pi@<pi_ip_address>`) and run:
+> **PipBoy 2.1 is a major update.** New pages (JUNK, MODS, HOLOTAPES, WORKSHOPS, WORLD/LOCAL MAP), a real map of
+> where you are, an always-on-air radio, holotapes, colour themes, a CRT screen look, screen sleep, a safe-shutdown
+> button and much more - see [What's new](#whats-new-in-21). It also installs differently: one command now installs
+> **and** updates, and an update keeps your music, settings and changes.
 
+The same command does a fresh install or an update. It needs the Pi to be online, and downloads about 250 MB
+(the radio music is included), so give it a few minutes.
+
+### Updating a PipBoy you already built
+This is for a PipBoy set up with the earlier instructions on this page (the code in `/home/pi/PipBoy`, starting
+at login) - and for later updates too.
+
+**What happens to your stuff:** your radio stations and music, holotapes, saved volume/station and map stay as
+they are. If you changed `settings.py` (your inventory, stats, quests, map location...), those changes are moved into a new file,
+`user_settings.py`, automatically. Nothing you edited yourself is overwritten or deleted - the installer lists any
+such files at the end. Your old version is backed up first, so you can go back.
+
+1. Power the PipBoy on and make sure it's on your network (Wi-Fi or Ethernet).
+2. From your computer, connect to it: `ssh pi@<pi_ip_address>`
+3. *(Optional)* see what would change, without changing anything:
+   ```bash
+   curl -sSL https://raw.githubusercontent.com/SurvivorGrim/PipBoy-Pi5/main/install.sh | bash -s -- --dry-run
+   ```
+4. Run the update:
+   ```bash
+   curl -sSL https://raw.githubusercontent.com/SurvivorGrim/PipBoy-Pi5/main/install.sh | bash
+   ```
+   It may install a few system packages first (enter your password if asked). At the end you'll see something like:
+   ```
+   Done: 38 added, 30 updated, 218 old files removed.
+   Your previous version is saved in /home/pi/PipBoy.backup-20250101-120000
+   Now version 2.1.0. Restart the Pip-Boy (or reboot) to run it.
+   ```
+   Lines starting with `kept` are files you had changed - they were left alone, which is fine.
+5. Reboot: `sudo reboot`. The PipBoy starts by itself after the boot animation, as before.
+6. Check it worked - after the boot animation, try:
+   - **INV** (knob position 2), then click the encoder: you'll go through 8 pages, ending with **HOLOTAPES**.
+     Turn the dial onto a tape: you hear it being inserted, then it plays. Turn back to **Eject** to stop it.
+   - **MAP**: a green street map of your area (it needs internet the first time; the location comes from your
+     internet connection). Click for **LOCAL MAP**; turn the dial to zoom.
+   - **RADIO**: nothing plays until you pick a station. Pick one - you join the song part-way through, like a real
+     broadcast.
+   - **STAT** footer: `LEVEL 1` - it goes up by one every day.
+   - Hold the encoder button down for 3 seconds: a shutdown countdown appears. Turn the dial to cancel it, or let it
+     count down and the Pi shuts down safely.
+
+Running the command again later updates to the newest version; if nothing has changed it does nothing.
+
+### Fresh install
+Do the [Raspberry Pi Setup](#raspberry-pi-setup) steps above, then steps 2, 4 and 5 from the update instructions.
+It puts the PipBoy in `/home/pi/PipBoy` and sets it to start at login (the "Make a Shortcut" step of the old
+instructions is no longer needed). To install somewhere else, add `-s -- --dir /path/to/folder` after `bash`.
+
+### Going back to your old version
+The backup has everything except the radio music (which the update never touches). Replace `DATE` with the date
+shown in the update's output (`ls ~` lists the backups):
 ```bash
-curl -sSL https://raw.githubusercontent.com/SurvivorGrim/PipBoy-Pi5/main/install.sh | bash
+cd ~
+mv PipBoy PipBoy-2.1
+cp -a PipBoy.backup-DATE PipBoy
+cp -an PipBoy-2.1/sounds/radio/. PipBoy/sounds/radio/
+sudo reboot
 ```
 
-Then reboot (`sudo reboot`). The PipBoy starts automatically after login.
-
-What it does:
-- Installs the system packages it needs (only the missing ones).
-- Puts the PipBoy in `/home/pi/PipBoy` (use `--dir PATH` for somewhere else) and makes it start at login.
-- **Updating an existing PipBoy** (including one set up with the old copy-the-folder instructions):
-  - backs up your current version first, to `/home/pi/PipBoy.backup-DATE`
-  - moves anything you changed in `settings.py` into `user_settings.py`, so your names, inventory, stats etc. carry over
-  - keeps your radio stations, holotapes, saved volume/station, map cache and `user_settings.py`
-  - never replaces or deletes a file you edited yourself - it lists them at the end instead
-- Running it again when nothing has changed does nothing. `--dry-run` shows what would change.
+### Troubleshooting
+- **Nothing shows after rebooting:** start it by hand over SSH to see the error message:
+  `cd ~/PipBoy && DISPLAY=:0 python3 main.py` (Ctrl+C stops it).
+- **The map shows the old Commonwealth map:** the PipBoy hasn't been online yet. Once it is, it finds your
+  location and downloads the map; places you've seen keep working offline. To pin the map somewhere, add
+  `MAP_LOCATION = (latitude, longitude)` to `user_settings.py`.
+- **No map icons:** they come from OpenStreetMap's free servers, which are sometimes busy. The PipBoy keeps
+  retrying (hourly, then daily) and remembers them once it has them.
+- **Holding the button doesn't turn the Pi off:** the countdown should still appear. Shutting down uses
+  `sudo shutdown`, which the Pi's normal user can run without a password; if yours can't, set
+  `SHUTDOWN_COMMAND` in `user_settings.py`.
+- **Too loud / too quiet:** PgUp/PgDn on a keyboard set the radio volume; `HUM_VOLUME` sets the background hum.
 
 ### Customising
-Don't edit `settings.py` (updates replace it). Put your changes in `/home/pi/PipBoy/user_settings.py` -
-any setting from `settings.py` can go there. See `user_settings.example.py`.
+Don't edit `settings.py` (updates replace it). Put your changes in `/home/pi/PipBoy/user_settings.py`
+(`nano ~/PipBoy/user_settings.py`) - any setting from `settings.py` can go there, and updates never touch it.
+For example:
+```python
+THEME = "amber"              # "green", "amber", "blue", "white", or your own (r, g, b)
+SCREEN_SLEEP_MINUTES = 10    # 0 = never blank the screen
+HUM_VOLUME = 0               # no background hum
+MAP_LOCATION = (42.3601, -71.0589)
+EQUIPPED = ["Laser Rifle", "Vault 111 Jumpsuit"]
+```
+See `user_settings.example.py` for more. Restart the PipBoy (or reboot) after changing it.
+
+**Your own holotapes:** make a folder in `~/PipBoy/holotapes/` and put `.ogg` files in it. Optionally add a
+`holotape.xml` with `<data><metadata><title>My Tape</title><type>Audio</type></metadata></data>` for the title.
+**Your own radio station:** a folder of `.ogg` files in `~/PipBoy/sounds/radio/`.
 
 ### Controls
 | Control | Keyboard | Does |
@@ -112,31 +183,34 @@ any setting from `settings.py` can go there. See `user_settings.example.py`.
 | | Insert | radio off / on; eject a holotape |
 | | Esc | quit |
 
+After 5 minutes without input the screen goes dark (the radio keeps playing); any control wakes it.
+
 ### What's new in 2.1
 - **New pages**: INV > JUNK, MODS and HOLOTAPES; DATA > WORKSHOPS; MAP > WORLD MAP and LOCAL MAP.
-- **Holotapes**: put audio holotapes in `holotapes/` (one folder each, optional `holotape.xml` for the title).
-  Turn the dial onto a tape to play it; the radio comes back on when it ends.
-- **Map icons**: pubs, stations, churches, landmarks and towns around you (from OpenStreetMap, cached).
-- **Equipped / playing markers** in the lists, like the game.
-- **Colour themes**: `THEME = "amber"` (or blue, white, your own colour) in `user_settings.py`.
-- **CRT look**: faint flicker and darker corners (`CRT_EFFECTS`), and the Pip-Boy hum (`HUM_VOLUME`).
+- **Holotapes** are back: turn the dial onto a tape to insert and play it; the radio comes back on when it ends.
+  Add your own in `holotapes/`.
+- **Map icons**: pubs, stations, churches, landmarks and towns around you, from OpenStreetMap.
+- **Equipped / playing markers** (the small square) in the lists, like the game.
+- **Colour themes**: amber, blue, white or your own colour (`THEME`).
+- **CRT look**: a faint flicker and darker corners (`CRT_EFFECTS`), and the Pip-Boy's quiet hum (`HUM_VOLUME`).
+- **Radio display**: a fine, live waveform of what's playing, on a bigger graph.
 - **STAT footer**: LEVEL counts the days since your Pip-Boy first started; the XP bar fills over each day.
   Vault Boy looks irradiated when the Pi runs hot, hurt when the battery is low, and fidgets now and then.
-- **Screen sleep**: the screen blanks after 5 minutes without input (`SCREEN_SLEEP_MINUTES`); any control wakes
-  it. The radio keeps playing.
-- **Safe shutdown**: hold the encoder button for 3 seconds. Uses `sudo shutdown` (the Pi's default user can do
-  this without a password); set `SHUTDOWN_COMMAND` to change it.
+- **Screen sleep** after 5 minutes without input (`SCREEN_SLEEP_MINUTES`).
+- **Safe shutdown**: hold the encoder button for 3 seconds (`SHUTDOWN_COMMAND`).
+- The page names are evenly spaced on every tab.
 
 ### What was new in 2.0
-- Smoother: aims for 60 fps (was 32), with generated scanlines and much less CPU use.
+(2.0 was never released on its own - all of this comes with 2.1.)
+- Smoother: aims for 60 fps (was 32), with much less CPU use.
 - **Map**: a real street map around you (location from your internet connection, or set `MAP_LOCATION`), tinted
-  Pip-Boy green. Map data is cached, so it works offline for places you've seen. Turn the encoder to zoom.
+  Pip-Boy green and cached for offline use.
 - **Radio**: stations are always "on air" - tuning in plays whatever that station is broadcasting right now.
   Nothing plays until you pick a station. "Radio Off" really switches it off.
 - **DATA > SYSTEM**: live temperature, load, memory, storage, Wi-Fi and IP address of the Pi.
   STAT > STATUS shows the CPU temperature as RAD (and battery level as HP if you have a battery HAT).
-- Knobs no longer need a virtual keyboard or `sudo`.
-- Removed the unfinished holotape player and passcode screen (2.1 brings holotapes back, rewritten).
+- The knobs no longer need a virtual keyboard or `sudo`.
+- A one-command installer/updater that keeps your settings and music.
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 

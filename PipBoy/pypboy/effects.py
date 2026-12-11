@@ -42,6 +42,8 @@ class ScreenEffects(object):
         self.colour = theme_colour()
         self.crt = bool(getattr(settings, "CRT_EFFECTS", True))
         self.vignette = self.make_vignette(*self.size) if self.crt else None
+        # Flicker changes every pixel, which an SPI screen can only show by resending the whole picture
+        self.flicker = self.crt and not getattr(settings, "SPI_SCREEN", False)
         self.level = self.LEVELS - 1       # current flicker step (LEVELS-1 = full brightness)
         self.next_flicker = 0
         self.tables = {}                    # flicker step -> theme lookup table (mapped pixel values)
@@ -71,7 +73,7 @@ class ScreenEffects(object):
     def table(self, surface, level):
         """Lookup table: green value -> pixel value in the theme colour, at this flicker step."""
         if level not in self.tables:
-            scale = (0.82 + 0.18 * level / (self.LEVELS - 1)) if self.crt else 1.0
+            scale = 0.82 + 0.18 * level / (self.LEVELS - 1)
             green = np.arange(256) * scale / settings.bright[1]
             r, g, b = self.colour
             colours = np.clip(np.stack([green * r, green * g, green * b], axis=1), 0, 255).astype(int)
@@ -82,7 +84,7 @@ class ScreenEffects(object):
         """Finish a frame in place."""
         if self.vignette:
             surface.blit(self.vignette, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        level = self.brightness() if self.crt else self.LEVELS - 1
+        level = self.brightness() if self.flicker else self.LEVELS - 1
         if self.colour:
             green = pygame.surfarray.pixels_green(surface)
             pixels = self.table(surface, level)[green]

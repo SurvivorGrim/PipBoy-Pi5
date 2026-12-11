@@ -45,7 +45,8 @@ dark = (0, 40, 0)
 
 # LOOK AND FEEL
 THEME = "green"             # Pip-Boy colour: "green", "amber", "blue", "white", or your own (r, g, b)
-CRT_EFFECTS = True          # faint screen flicker and darker corners, like the in-game screen
+CRT_EFFECTS = True          # faint screen flicker and darker corners, like the in-game screen (no flicker on
+                            # SPI screens, where it would make every frame a full-screen update)
 HUM_VOLUME = 0.125          # the Pip-Boy's background hum (0 = off)
 
 # POWER
@@ -55,8 +56,9 @@ SHUTDOWN_COMMAND = None     # hold the dial button 3 s (or F10) to shut down; No
 
 # MAP
 MAP_LOCATION = None         # (lat, lon) to pin the map somewhere; None = find it from your IP address
-MAP_ZOOM = 16               # LOCAL MAP starting zoom (higher = closer)
-MAP_WORLD_ZOOM = 12         # WORLD MAP starting zoom
+MAP_ZOOM = 18               # LOCAL MAP starting zoom (higher = closer; 18 = all the way in)
+MAP_WORLD_ZOOM = 10         # WORLD MAP starting zoom
+MAP_DIAL_UP_ZOOMS_IN = False  # turning the dial up (clockwise) zooms out; True = zooms in
 MAP_ZOOM_MIN = 5            # Up/Down zoom between these; all levels around you are cached for offline use
 MAP_ZOOM_MAX = 18
 MAP_EDGE = 4.0              # brightness of outlines (roads, buildings, coast) on the green map
@@ -302,6 +304,18 @@ PERKS = [
     ["Sniper",3,"images/perks/sniper/","It's all about focus. You have improved control and can hold your breath longer when aiming with scopes."],
 ]
 
+# Small SPI screens (like the 3.5" Pip-Boy screen) get their picture over a slow serial link: only ~5 full
+# pictures a second at 16 MHz. On those, the Pip-Boy sends only the rows that changed, skips the full-screen
+# flicker, and matches its frame rate to the screen. None = detect it (a framebuffer driven by the kernel's
+# fbtft "fb_..." drivers).
+SPI_SCREEN = None
+SPI_FPS = None              # frame rate on an SPI screen. None = match the screen: at start-up the link speed is
+                            # timed, and the game runs as fast as the screen can show a half-screen change (about
+                            # 10 fps at 16 MHz, 15 at 20 MHz). Drawing faster than that only heats the Pi.
+SPI_FPS_RANGE = (8, 30)     # limits for the matched rate
+SCANLINE_BAND = None        # the glow band sweeping down the screen. None = on, except on SPI screens, where it
+                            # makes every frame resend most of the screen (True/False to force it)
+
 # Detect if running on a Raspberry Pi
 # (Any Linux PC used to count as a Pi here, which forced fullscreen on desktops.)
 PI = False
@@ -375,4 +389,22 @@ try:
     from user_settings import *   # noqa: F401,F403
 except ImportError:
     pass
+
+
+def spi_screen_attached():
+    """True if the screen is a kernel fbtft SPI display (its framebuffer driver is named fb_<chip>)."""
+    try:
+        with open("/proc/fb") as f:
+            return any(len(line.split()) > 1 and line.split()[1].startswith("fb_") for line in f)
+    except OSError:
+        return False
+
+
+# Derived values (after user_settings, so they follow any overrides)
+if SPI_SCREEN is None:
+    SPI_SCREEN = PI and spi_screen_attached()
+if SPI_SCREEN and SPI_FPS:
+    frame_per_second = min(frame_per_second, SPI_FPS)
+if SCANLINE_BAND is None:
+    SCANLINE_BAND = not SPI_SCREEN
 

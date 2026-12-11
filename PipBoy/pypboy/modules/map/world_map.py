@@ -6,7 +6,8 @@ LOCAL MAP (streets). Both share one location, tile cache and downloader (Place).
   places/zoom levels you've seen before. With no location and no cache, the built-in Commonwealth map is shown.
 - Icons: pubs, stations, churches, landmarks... around you (settings.MAP_POI), from OpenStreetMap's Overpass API.
   Fetched once per place and cached in maps/poi.json; towns show when zoomed out, more detail when zoomed in.
-- Up/Down (the Pi's encoder) and +/- zoom in and out; the map stays centred on you.
+- Up/Down (the Pi's encoder) zoom out/in (MAP_DIAL_UP_ZOOMS_IN flips it), +/- zoom in/out; the map stays
+  centred on you.
 """
 import http.client
 import itertools
@@ -487,8 +488,10 @@ class Module(pypboy.SubModule):
             self.zoom_sfx.set_volume(settings.VOLUME)
 
     def handle_action(self, action, value=0):
-        """Up/Down (encoder) and +/- zoom, with a click (none at the zoom limits). pause/resume as usual."""
-        step = {"dial_up": 1, "zoom_in": 1, "dial_down": -1, "zoom_out": -1}.get(action)
+        """Up/Down (encoder) and +/- zoom, with a click (none at the zoom limits). pause/resume as usual.
+        The dial zooms out when turned up unless MAP_DIAL_UP_ZOOMS_IN; + and - always zoom in and out."""
+        dial = 1 if getattr(settings, "MAP_DIAL_UP_ZOOMS_IN", False) else -1
+        step = {"dial_up": dial, "zoom_in": 1, "dial_down": -dial, "zoom_out": -1}.get(action)
         if step:
             if self.mapgrid.zoom_by(step) and settings.SOUND_ENABLED:
                 self.zoom_sfx.play()

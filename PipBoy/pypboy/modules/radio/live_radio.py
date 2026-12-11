@@ -67,13 +67,14 @@ class Module(pypboy.SubModule):
         super(Module, self).__init__(*args, **kwargs)
         self.audiofolders = 'sounds/radio/'
 
-        # The graph fills the space right of the station list; the waveform sits inside its axes
-        self.grid = Grid(250, 160)
+        # The graph fills the space right of the station list, down to just above the footer; the waveform sits
+        # inside its axes
+        self.grid = Grid(250, 248)
         self.grid.rect[0] = 215
         self.grid.rect[1] = 40
         self.add(self.grid)
 
-        self.animation = Animation(234, 140)
+        self.animation = Animation(234, 226)
         self.animation.rect[0] = 216
         self.animation.rect[1] = 44
         self.add(self.animation)

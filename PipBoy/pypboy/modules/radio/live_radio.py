@@ -3,6 +3,9 @@
 Every station is always "broadcasting": what's on is worked out from the real clock, so tuning in lands on
 whatever song (and point in it) the station is playing right now - the same after a restart. Nothing plays
 until you pick a station. A background thread decodes each new song for the waveform, so the UI never stalls.
+
+Holotapes (INV > HOLOTAPES) play through here too: a tape interrupts the station, and when it ends (or Ins is
+pressed) the station comes back on.
 """
 import configparser
 import zlib
@@ -10,7 +13,6 @@ import os
 import random
 import threading
 import time
-from collections import deque
 
 import mutagen
 import numpy as np
@@ -27,6 +29,7 @@ start_pos = 0          # seconds into the song where playback started
 song_length = 0        # seconds
 waveform = []          # one y value (0-200) per waveform step; [] while being generated
 waveform_length = 0
+holotape = None        # file of the holotape playing (None = the radio has the speaker)
 
 
 def generate_waveform():
@@ -89,7 +92,7 @@ class Module(pypboy.SubModule):
         # The radio starts off, so the menu starts on the "off" entry (or the top). Callbacks are attached
         # after the menu is built, so building it doesn't tune in - only turning the dial does.
         selected = next((i for i, station in enumerate(self.stations) if station.off), 0)
-        self.menu = pypboy.ui.Menu(self.station_menu, [], selected)
+        self.menu = pypboy.ui.Menu(self.station_menu, [], selected, marked=self.on_air)
         self.menu.callbacks = [lambda i=i: self.select_station(i) for i in range(len(self.stations))]
         self.menu.rect[0] = settings.menu_x
         self.menu.rect[1] = settings.menu_y
@@ -98,8 +101,19 @@ class Module(pypboy.SubModule):
         self.footer = pypboy.ui.Footer(settings.FOOTER_RADIO)
         self.add(self.footer)
 
+    def on_air(self, index):
+        """True for the station you're listening to (marked in the list)."""
+        station = self.stations[index]
+        return station is self.active_station and not station.off and not self.paused and holotape is None
+
+    def handle_resume(self):
+        self.menu.redraw()          # a holotape may have started/stopped meanwhile
+        super(Module, self).handle_resume()
+
     def select_station(self, station):
-        """Tune to station number `station` (an "off" station silences the radio)."""
+        """Tune to station number `station` (an "off" station silences the radio). Stops any holotape."""
+        global holotape
+        holotape = None
         self.active_station = self.stations[station]
         settings.STATION = station
         self.paused = False
@@ -108,28 +122,49 @@ class Module(pypboy.SubModule):
         else:
             self.active_station.tune(static=True)
 
+    def play_holotape(self, path, title):
+        """Play a holotape from the start, interrupting the station."""
+        global holotape
+        holotape = path
+        play(path, 0, title)
+
+    def stop_holotape(self):
+        """Holotape over (finished or stopped): back to the station, if one was on."""
+        global holotape
+        holotape = None
+        station = self.active_station
+        if station and not station.off and not self.paused:
+            station.tune(static=True)
+        else:
+            radio_off()
+        self.menu.redraw()
+
     def handle_radio_event(self, event):
         """Song end/play-pause events, and the radio keys (PgUp/PgDn volume, Ins on/off)."""
         station = self.active_station
-        if not station or station.off:
-            return
-        if event.type == settings.EVENTS['SONG_END']:
+        if event.type == pygame.KEYDOWN and event.key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN):
+            change_volume(+0.05 if event.key == pygame.K_PAGEUP else -0.05)
+        elif event.type == settings.EVENTS['SONG_END']:
             # Stopping or replacing a song also fires SONG_END: only act if nothing is playing now.
-            # Re-tune a moment ahead, so we land at the start of the next song rather than the end of this one.
-            if song and not self.paused and not pygame.mixer.music.get_busy():
+            if not song or pygame.mixer.music.get_busy():
+                return
+            if holotape:
+                self.stop_holotape()
+            elif station and not station.off and not self.paused:
+                # Re-tune a moment ahead, so we land at the start of the next song rather than the end of this one
                 station.tune(at=time.time() + 0.25)
         elif event.type == settings.EVENTS['PLAYPAUSE'] or (event.type == pygame.KEYDOWN and event.key == pygame.K_INSERT):
-            # Off/on. Like a real radio, switching back on picks up the broadcast where it is now.
-            if self.paused:
-                self.paused = False
-                station.tune(static=True)
-            else:
-                self.paused = True
-                radio_off()
-        elif event.type == pygame.KEYDOWN and event.key == pygame.K_PAGEUP:
-            change_volume(+0.05)
-        elif event.type == pygame.KEYDOWN and event.key == pygame.K_PAGEDOWN:
-            change_volume(-0.05)
+            if holotape:
+                self.stop_holotape()
+            elif station and not station.off:
+                # Off/on. Like a real radio, switching back on picks up the broadcast where it is now.
+                if self.paused:
+                    self.paused = False
+                    station.tune(static=True)
+                else:
+                    self.paused = True
+                    radio_off()
+                self.menu.redraw()
 
     def get_station_data(self):
         """Scan sounds/radio/: each folder with .ogg files is a station. station.ini [metadata] may set
@@ -185,6 +220,35 @@ def radio_off():
     waveform = []
     waveform_length = 0
     settings.FOOTER_RADIO[0] = ""
+
+
+def play(path, offset, footer, length=None):
+    """Start streaming `path` from `offset` seconds, publishing it as the now-playing song (the waveform thread
+    picks it up) with `footer` as the footer text."""
+    global song, song_id, start_pos, song_length, waveform, waveform_length
+    if not settings.SOUND_ENABLED:
+        return
+    if length is None:
+        try:
+            length = mutagen.File(path).info.length
+        except (AttributeError, mutagen.MutagenError):
+            length = 0
+    waveform = []
+    waveform_length = 0
+    song = path
+    start_pos = offset
+    song_length = length
+    song_id += 1
+    settings.FOOTER_RADIO[0] = footer
+    print("Playing =", song, "length =", round(song_length, 2), "start_pos =", round(offset, 2))
+
+    # Stream it (pygame.mixer.music supports a start offset; Sound doesn't)
+    pygame.mixer.music.load(path)
+    pygame.mixer.music.set_volume(settings.VOLUME)
+    try:
+        pygame.mixer.music.play(0, offset)
+    except pygame.error:
+        pygame.mixer.music.play(0, 0)
 
 
 def change_volume(step):
@@ -283,35 +347,18 @@ class RadioStation(object):
 
     def tune(self, at=None, static=False):
         """Play whatever this station is broadcasting right now, from the right point in the song."""
-        global song, song_id, start_pos, song_length, waveform, waveform_length
         if not settings.SOUND_ENABLED:
             return
         index, offset = self.position(at)
         if static:
             self.static.play()
 
-        # Publish the new song (the waveform thread picks it up)
-        waveform = []
-        waveform_length = 0
-        song = self.files[index]
-        start_pos = offset
-        song_length = self.song_lengths[index]
-        song_id += 1
-        print("Playing =", song, "length =", round(song_length, 2), "start_pos =", round(offset, 2))
-
         # Footer: "artist / title" from the file's tags
+        path = self.files[index]
         try:
-            tags = mutagen.File(song, easy=True)
-            song_artist, song_title = tags['artist'][0], tags['title'][0]
+            tags = mutagen.File(path, easy=True)
+            footer = tags['artist'][0] + " / " + tags['title'][0]
         except (KeyError, IndexError, TypeError, mutagen.MutagenError):
-            song_artist, song_title = "", ""
-        settings.FOOTER_RADIO[0] = song_artist + " / " + song_title
-
-        # Stream it (pygame.mixer.music supports a start offset; Sound doesn't)
-        pygame.mixer.music.load(song)
-        pygame.mixer.music.set_volume(settings.VOLUME)
+            footer = " / "
+        play(path, offset, footer, self.song_lengths[index])
         self.static.stop()
-        try:
-            pygame.mixer.music.play(0, offset)
-        except pygame.error:
-            pygame.mixer.music.play(0, 0)

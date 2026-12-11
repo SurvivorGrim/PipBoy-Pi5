@@ -25,8 +25,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # Never touched by an update: your own files and runtime state
 KEEP = ("saved.py", "user_settings.py", "maps/")
-# Your content area: new files are added, old default files updated, but nothing of yours is replaced or deleted
-USER_CONTENT = ("sounds/radio/",)
+# Your content areas: new files are added, old default files updated, but nothing of yours is replaced or deleted
+USER_CONTENT = ("sounds/radio/", "holotapes/")
 # Left out of the backup (big, and never deleted by the installer)
 NO_BACKUP = ("sounds/radio/", "maps/", "__pycache__")
 
@@ -62,8 +62,16 @@ class Installer(object):
         self.dry = dry_run
         with open(os.path.join(HERE, "upstream_release.json")) as f:
             release = json.load(f)
-        self.original = release["files"]              # path -> sha256 in the 2024 release
-        self.original_settings = release["settings"]  # name -> repr(default value) in its settings.py
+        self.original_settings = release["settings"]  # name -> repr(default value) in the 2024 settings.py
+        # path -> every sha256 that file has had in a release (2024 original, 2.0.0, ...): a file matching one of
+        # them is unchanged by you, so it's safe to update or remove
+        self.known = {path: {digest} for path, digest in release["files"].items()}
+        try:
+            with open(os.path.join(HERE, "releases.json")) as f:
+                for path, digests in json.load(f)["files"].items():
+                    self.known.setdefault(path, set()).update(digests)
+        except (OSError, ValueError, KeyError):
+            pass
         self.kept = []                                # (path, reason) left alone because you changed them
         self.done = {"added": 0, "updated": 0, "removed": 0}
         self.quiet = False
@@ -175,18 +183,17 @@ class Installer(object):
         the old version is in the backup."""
         if rel.endswith(".py") and not starts(rel, USER_CONTENT):
             return False
-        original = self.original.get(rel)
-        return original is None or original != current_hash
+        return current_hash not in self.known.get(rel, ())
 
     def remove_obsolete(self):
-        """Delete files from the original release that this version no longer uses - unless you changed them."""
-        for rel, original_hash in sorted(self.original.items()):
+        """Delete files from earlier releases that this version no longer uses - unless you changed them."""
+        for rel, digests in sorted(self.known.items()):
             target = os.path.join(self.dest, rel)
             if os.path.exists(os.path.join(self.src, rel)) or not os.path.exists(target):
                 continue
             if starts(rel, KEEP) or starts(rel, USER_CONTENT):
                 continue
-            if sha256(target) != original_hash:
+            if sha256(target) not in digests:
                 self.kept.append((rel, "no longer used, but you changed it - left in place"))
                 continue
             self.done["removed"] += 1

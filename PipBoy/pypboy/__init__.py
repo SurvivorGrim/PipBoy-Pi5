@@ -117,8 +117,9 @@ class SubModule(game.EntityGroup):
 
 class ListPage(SubModule):
     """A page that is just a scrolling item list, with the tab bar and a footer.
-    Subclasses set: label (page name), tab (top menu label), items (settings list), footer_sections, and
-    optionally box (x, y, width) for the description/stats box."""
+    Subclasses set: label (page name), tab (top menu label), items (settings list), footer_sections (a list, or a
+    function returning one), and optionally box (x, y, width) for the description/stats box. Items named in
+    settings.EQUIPPED get the "equipped" square; override marked() to change that."""
     tab = ""
     items = []
     footer_sections = []
@@ -127,7 +128,7 @@ class ListPage(SubModule):
     def __init__(self, *args, **kwargs):
         super(ListPage, self).__init__(*args, **kwargs)
 
-        self.menu = pypboy.ui.Menu(self.items, box=self.box)
+        self.menu = pypboy.ui.Menu(self.items, box=self.box, marked=self.marked)
         self.menu.rect[0] = settings.menu_x
         self.menu.rect[1] = settings.menu_y
         self.add(self.menu)
@@ -139,3 +140,6 @@ class ListPage(SubModule):
 
         self.footer = pypboy.ui.Footer(self.footer_sections)
         self.add(self.footer)
+
+    def marked(self, index):
+        return self.items[index][0] in settings.EQUIPPED

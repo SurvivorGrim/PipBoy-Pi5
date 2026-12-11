@@ -1,12 +1,14 @@
 """STAT > STATUS: the walking Vault Boy with limb health bars and the equipment boxes.
-With settings.LIVE_STATUS, RAD shows the CPU temperature and HP the battery level (if the Pi has a battery)."""
+With settings.LIVE_STATUS, RAD shows the CPU temperature, and the footer shows live HP/LEVEL/XP (pypboy/player.py)."""
 import os
+import random
 import time
 
 import pygame
 
 import game
 import pypboy
+import pypboy.player
 import pypboy.sysinfo as sysinfo
 import pypboy.ui
 import settings
@@ -33,22 +35,18 @@ class Module(pypboy.SubModule):
         self.animation.rect[1] = 60
         self.add(self.animation)
 
-        self.footer = pypboy.ui.Footer(settings.STATUS_FOOTER)
-        self.add(self.footer)
         if settings.LIVE_STATUS:
             sysinfo.start()
-            self.add(game.Ticker(self.update_hp, sysinfo.REFRESH))
-
-    def update_hp(self):
-        """HP = battery level, when there is a battery (STATUS_FOOTER is shared with SPECIAL and PERKS)."""
-        level = sysinfo.get().get("battery")
-        if level is not None:
-            settings.STATUS_FOOTER[0] = "HP %d/100" % level
-            settings.STATUS_FOOTER[3] = level
+        self.footer = pypboy.ui.Footer(pypboy.player.status_footer)
+        self.add(self.footer)
 
 
 class Animation(game.Entity):
-    """Vault Boy walking in place: legs cycle through images/stats/legs1 at 8 fps while body and head bob."""
+    """Vault Boy walking in place: legs cycle through images/stats/legs1 at 8 fps while body and head bob.
+    His face follows the Pi (LIVE_STATUS): irradiated when the CPU runs hot, hurt when the battery is low.
+    Every 20-40 seconds he glances back over his shoulder or pulls a face for a moment."""
+    HOT = 75            # CPU degrees C for the irradiated face
+    LOW_BATTERY = 20    # percent for the hurt face
 
     def __init__(self):
         super(Animation, self).__init__()
@@ -61,7 +59,22 @@ class Animation(game.Entity):
         path = "./images/stats/legs1"
         self.images = [pygame.image.load(path + "/" + f).convert_alpha()
                        for f in sorted(os.listdir(path)) if f.endswith(".png")]
-        self.head = pygame.image.load("images/stats/head1/1.png").convert_alpha()
+        # Faces: 1 normal, 2 hurt, 3 tongue out, 4 irradiated (5-7 are bandaged versions)
+        self.faces = {n: pygame.image.load("images/stats/head1/%d.png" % n).convert_alpha() for n in (1, 2, 3, 4)}
+        self.next_idle = time.time() + random.uniform(20, 40)
+        self.idle_until = 0
+        self.idle_head = None
+
+    def face(self):
+        """The head for how the Pi is doing."""
+        if settings.LIVE_STATUS:
+            info = sysinfo.get()
+            if (info.get("cpu_temp") or 0) >= self.HOT:
+                return self.faces[4]
+            battery = info.get("battery")
+            if battery is not None and battery < self.LOW_BATTERY:
+                return self.faces[2]
+        return self.faces[1]
 
     def render(self, *args, **kwargs):
         now = time.time()
@@ -69,12 +82,21 @@ class Animation(game.Entity):
             return
         self.prev_time = now
 
+        head = self.face()
+        if now >= self.next_idle:
+            # Idle moment: look back (mirrored head) or pull a face
+            self.idle_until = now + 1.5
+            self.next_idle = now + random.uniform(20, 40)
+            self.idle_head = random.choice(("glance", "tongue"))
+        if now < self.idle_until:
+            head = pygame.transform.flip(head, True, False) if self.idle_head == "glance" else self.faces[3]
+
         if self.index >= len(self.images):
             self.index = 0
         step = self.steps[self.index]
         self.image.fill((0, 0, 0))
         self.image.blit(self.images[self.index], (5 + step // 20, 62 + step))
-        self.image.blit(self.head, (22 + step // 20, 19 + step))
+        self.image.blit(head, (22 + step // 20, 19 + step))
         self.index += 1
 
 

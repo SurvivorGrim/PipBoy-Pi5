@@ -24,7 +24,12 @@ while [ $# -gt 0 ]; do
 done
 
 # 1. The new version: this copy of the repository if we're inside one, otherwise download it
-here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+# (Only when run as a file: piped in from curl there's no "here", and the current folder - often your home, with
+# the installed PipBoy in it - must not be mistaken for the new version.)
+here=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
 if [ -n "$here" ] && [ -f "$here/PipBoy/main.py" ]; then
     SRC="$here/PipBoy"
 elif [ -n "$here" ] && [ -f "$here/../main.py" ] && [ -f "$here/installer.py" ]; then

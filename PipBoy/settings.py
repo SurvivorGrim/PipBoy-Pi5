@@ -1,7 +1,7 @@
 """All configuration and the Pip-Boy's content (stats, inventory, quests...). Imported by every module.
 
 Don't edit this file to customise your Pip-Boy - updates replace it. Put your changes in user_settings.py
-instead (same names, e.g.  name = "My_Boi"  or  MAP_LOCATION = (42.36, -71.06)); it's loaded at the end
+instead (same names, e.g.  THEME = "amber"  or  MAP_LOCATION = (42.36, -71.06)); it's loaded at the end
 and never touched by the installer."""
 import atexit
 import time

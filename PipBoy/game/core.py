@@ -1,126 +1,116 @@
-import statistics
-from collections import deque
-
-import pygame
+"""Minimal sprite engine: a window, a frame clock, and sprite groups that are drawn every frame."""
 import time
 
-from pygame.constants import HWSURFACE
+import pygame
+
 import settings
 
-class Engine(object):
 
-    EVENTS_UPDATE = pygame.USEREVENT + 1
-    EVENTS_RENDER = pygame.USEREVENT + 2
+class Engine(object):
 
     def __init__(self, title, width, height, *args, **kwargs):
         super(Engine, self).__init__(*args, **kwargs)
 
-        # pygame.mixer.init(44100, -16, 2, 512)  # frequency, size, channels, buffersize
         pygame.mixer.init()
         pygame.init()
-        
-        if settings.FULLSCREEN == True or settings.PI == True:
+
+        # Window. On the Pi (or with FULLSCREEN) we draw straight to the 480x320 display.
+        # On a desktop we draw to an offscreen 480x320 surface and scale it up by WINDOW_SCALE each frame.
+        if settings.FULLSCREEN or settings.PI:
             self.window = pygame.display.set_mode((width, height), pygame.FULLSCREEN | pygame.DOUBLEBUF | pygame.HWSURFACE)
+            self.screen = self.window
         else:
-            self.window = pygame.display.set_mode((width, height), pygame.DOUBLEBUF | pygame.HWSURFACE)
-        self.screen = pygame.display.get_surface()
+            scale = max(1, int(getattr(settings, "WINDOW_SCALE", 1)))
+            self.window = pygame.display.set_mode((width * scale, height * scale), pygame.DOUBLEBUF)
+            self.screen = pygame.Surface((width, height)).convert() if scale > 1 else self.window
         pygame.display.set_caption(title)
         pygame.mouse.set_visible(False)
-        
+
+        # Sprite groups: root_persitant (overlay, scanlines) is always drawn; self.groups holds the active module etc.
         self.groups = []
         self.root_persitant = EntityGroup()
         self.background = pygame.surface.Surface(self.screen.get_size())
         self.background.fill(settings.black)
 
-        self.rescale = False
-        self.last_render_time = 0
-
-        self.prev_time = 0
-        self.rects_to_update = []
-
-        self.prev_fps_time = 0
-        self.fps_average = deque()
+        self.clock = pygame.time.Clock()
 
     def render(self):
+        """Draw one frame. Pacing is done by tick(), not here."""
+        self.root_persitant.clear(self.screen, self.background)
+        self.root_persitant.render()
+        self.root_persitant.draw(self.screen)
+        for group in self.groups:
+            group.render()
+            group.draw(self.screen)
 
-        self.current_time= time.time()
-        self.delta_time = self.current_time - self.prev_time
+        # Desktop: scale the offscreen frame up into the window (nearest-neighbour keeps the pixels crisp)
+        if self.screen is not self.window:
+            pygame.transform.scale(self.screen, self.window.get_size(), self.window)
+        pygame.display.flip()
 
-        if self.delta_time >= settings.fps_rate:
-            self.prev_time = self.current_time
+    def tick(self):
+        """Sleep until the next frame is due (keeps the CPU free between frames). Returns seconds since the last frame."""
+        dt = self.clock.tick(settings.frame_per_second) / 1000.0
 
-            self.root_persitant.clear(self.screen, self.background) #Remove background from render queue?
-            self.root_persitant.render()
-            self.root_persitant.draw(self.screen)
-            for group in self.groups:
-                group.render()
-                group.draw(self.screen)
-
-            # if hasattr(self, 'active'):
-            #     self.active.render()
-
-            current_time = time.time()
-            fps_delta_time = current_time - self.prev_fps_time
-            self.prev_fps_time = current_time
-
-            #  FPS debugging
-            if fps_delta_time:
-                fps = int(1 / fps_delta_time)
-
-                if len(self.fps_average) > 6:
-                    self.fps_average.popleft()
-                    # self.fps_average.pop()
-                self.fps_average.append(fps)
-                fps = int(statistics.mean(self.fps_average))
-                # self.screen.putchars(str(fps) + " " + str(self.fps_average), 0, 1)
-                #settings.FreeRobotoB[33].render_to(self.screen, (0, 0), str(fps), settings.bright, settings.black)
-
-            # Wait until frame rate hits
-            if fps_delta_time < settings.fps_rate:
-                wait = int(1000 * settings.fps_rate - fps_delta_time)
-                # print("Waiting for", wait, fps_delta_time)
-                pygame.time.wait(wait)
-
-            pygame.display.flip()
+        # Optional fps readout every 2 s (settings.SHOW_FPS)
+        if getattr(settings, "SHOW_FPS", False):
+            now = time.time()
+            if now - getattr(self, "_fps_shown", 0) >= 2:
+                self._fps_shown = now
+                print("fps: %.1f (target %d)" % (self.clock.get_fps(), settings.frame_per_second))
+        return dt
 
     def add(self, group):
+        """Start drawing a sprite group every frame."""
         if group not in self.groups:
             self.groups.append(group)
 
     def remove(self, group):
+        """Stop drawing a sprite group."""
         if group in self.groups:
             self.groups.remove(group)
 
 
 class EntityGroup(pygame.sprite.LayeredDirty):
+    """A sprite group whose members get a render() call (to update their image) before each draw."""
+
     def render(self):
         for entity in self:
             entity.render()
 
-    def move(self, x, y):
-        for child in self:
-            child.rect.move(x, y)
-
 
 class Entity(pygame.sprite.DirtySprite):
+    """Base sprite: a blank image, redrawn every frame (dirty=2), added onto the screen (BLEND_RGB_ADD)
+    so black is transparent and green glows."""
+
     def __init__(self, dimensions=(0, 0), layer=0, *args, **kwargs):
         super(Entity, self).__init__(*args, **kwargs)
-        self.image = pygame.surface.Surface(dimensions)
+        self.image = pygame.surface.Surface(dimensions).convert_alpha()
         self.rect = self.image.get_rect()
-        self.image = self.image.convert_alpha()
-        self.groups = pygame.sprite.LayeredDirty()
         self.layer = layer
         self.dirty = 2
         self.blendmode = pygame.BLEND_RGB_ADD
 
     def render(self, *args, **kwargs):
+        """Override to update self.image each frame."""
         pass
-
-    def __le__(self, other):
-        if type(self) == type(other):
-            return self.label <= other.label
-        else:
-            return 0
 
     def __str__(self):
         return "Entity"
+
+
+class Ticker(Entity):
+    """Invisible sprite that calls callback() every `interval` seconds while its page is on screen. (A page's
+    own render() is never called - only its sprites' - so this is how a page runs periodic code.)"""
+
+    def __init__(self, callback, interval):
+        super(Ticker, self).__init__((0, 0))
+        self.callback = callback
+        self.interval = interval
+        self.last = 0
+
+    def render(self, *args, **kwargs):
+        now = time.time()
+        if now - self.last >= self.interval:
+            self.last = now
+            self.callback()

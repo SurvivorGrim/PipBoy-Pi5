@@ -40,42 +40,6 @@ The 3d Printer who got me the extra knob [3DPrintsByKai](https://www.instagram.c
 - Plug the Pi into the external charger to boot.
 
 
-## Download the PipBoy Folder from the GitHub Repository Using PowerShell
-
-1. **Open PowerShell** on your machine.
-
-2. **Navigate to the directory** where you want to download the folder. Replace the path in the command with your desired location:
-```powershell
-cd C:\Path\To\Your\Desired\Directory
-```
-
-3. **Download the `PipBoy` folder** as a `.zip` file from GitHub:
-```powershell
-Invoke-WebRequest -Uri https://github.com/SurvivorGrim/PipBoy-Pi5/archive/refs/heads/main.zip -OutFile PipBoy-Pi5.zip
-```
-
-4. **Extract the downloaded ZIP file**:
-```powershell
-Expand-Archive -Path .\PipBoy-Pi5.zip -DestinationPath .\PipBoy-Pi5
-```
-
-5. **Navigate into the `PipBoy` folder** within the extracted content:
- ```powershell
-cd .\PipBoy-Pi5-main\PipBoy\
- ```
-   
-## Copy PipBoy Files to Pi
-
-```powershell
-cd desktop
-sftp pi@<pi_ip_address>
-
-mkdir PipBoy
-cd PipBoy
-put -r PipBoy
-exit
-```
-
 ## Setup Pi
 SSH into the Pi:
 
@@ -112,41 +76,53 @@ Reboot the Pi:
 sudo reboot
 ```
 
-Install dependencies:
+## Install or Update the PipBoy Software
+
+One command does both - on a fresh Pi it installs everything, on an existing PipBoy it updates it in place.
+SSH into the Pi (`ssh pi@<pi_ip_address>`) and run:
 
 ```bash
-sudo apt install python3-cairosvg -y
-sudo apt install python3-mutagen -y
-sudo apt install python3-xmltodict -y
-sudo apt install python3-pynput -y
-sudo apt install python3-gpiozero -y
+curl -sSL https://raw.githubusercontent.com/SurvivorGrim/PipBoy-Pi5/main/install.sh | bash
 ```
 
-## Make a Shortcut
-Create autostart directory and add a desktop entry:
+Then reboot (`sudo reboot`). The PipBoy starts automatically after login.
 
-```bash
-mkdir -p /home/pi/.config/autostart
-nano /home/pi/.config/autostart/pipboy.desktop
-```
+What it does:
+- Installs the system packages it needs (only the missing ones).
+- Puts the PipBoy in `/home/pi/PipBoy` (use `--dir PATH` for somewhere else) and makes it start at login.
+- **Updating an existing PipBoy** (including one set up with the old copy-the-folder instructions):
+  - backs up your current version first, to `/home/pi/PipBoy.backup-DATE`
+  - moves anything you changed in `settings.py` into `user_settings.py`, so your names, inventory, stats etc. carry over
+  - keeps your radio stations, saved volume/station, map cache and `user_settings.py`
+  - never replaces or deletes a file you edited yourself - it lists them at the end instead
+- Running it again when nothing has changed does nothing. `--dry-run` shows what would change.
 
-Add the following content:
+### Customising
+Don't edit `settings.py` (updates replace it). Put your changes in `/home/pi/PipBoy/user_settings.py` -
+any setting from `settings.py` can go there. See `user_settings.example.py`.
 
-```bash
-[Desktop Entry]
-Name=PipBoy
-Comment=Run PipBoy Python Script
-Exec=sh -c 'cd /home/pi/PipBoy && python3 main.py'
-Icon=python
-Terminal=false
-Type=Application
-```
+### Controls
+| Control | Keyboard | Does |
+|---|---|---|
+| 10-position knob | F1-F5 | STAT / INV / DATA / MAP / RADIO |
+| Encoder click | 1-5 | next page in the current tab |
+| Encoder turn | Up / Down | move through lists; zoom the map |
+| | PgUp / PgDn | radio volume |
+| | Insert | radio off / on |
+| | Esc | quit |
 
-Make the desktop entry executable:
+### What's new in 2.0
+- Smoother: aims for 60 fps (was 32), with generated scanlines and much less CPU use.
+- **Map**: a real street map around you (location from your internet connection, or set `MAP_LOCATION`), tinted
+  Pip-Boy green. Map data is cached, so it works offline for places you've seen. Turn the encoder to zoom.
+- **Radio**: stations are always "on air" - tuning in plays whatever that station is broadcasting right now.
+  Nothing plays until you pick a station. "Radio Off" really switches it off.
+- **DATA > SYSTEM**: live temperature, load, memory, storage, Wi-Fi and IP address of the Pi.
+  STAT > STATUS shows the CPU temperature as RAD (and battery level as HP if you have a battery HAT).
+- Knobs no longer need a virtual keyboard or `sudo`.
+- Removed the unfinished holotape player and passcode screen.
 
-```bash
-chmod +x /home/pi/.config/autostart/pipboy.desktop
-```
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
 ## Turn Off Notifications
 Create the necessary directory and update autostart:

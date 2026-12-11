@@ -1,28 +1,30 @@
-# ui.py
+"""Shared UI pieces: top menu, submenu bar, footer, scrolling item menu, scanline band and the screen overlay."""
+import ast
+import io
+import math
+import os
+import time
+from datetime import datetime
+
+import cairosvg
+import pygame
 
 import game
-import pygame
 import settings
-import time
-import os
-import os
-import imp
-import io
-import cairosvg
-from datetime import datetime
-from collections import deque
 
-# Global variable to store the selected submenu text
-current_submenu_text = None
+# Images already loaded for menu items: (path, width, height) -> (frames, frameorder).
+# Rasterising SVGs is slow on a Pi, so each item is only loaded the first time it is selected.
+_image_cache = {}
+
 
 def word_wrap(surf, text, font):
+    """Draw text onto surf, wrapping at the surface width. Returns where the text ended."""
     text = str(text)
     font.origin = True
-    words = text.split()
     width, height = surf.get_size()
     line_spacing = font.get_sized_height()
     x, y = 0, line_spacing
-    for word in words:
+    for word in text.split():
         word = word + "  "
         bounds = font.get_rect(word)
         if x + bounds.width + bounds.x >= width:
@@ -31,31 +33,55 @@ def word_wrap(surf, text, font):
         x += bounds.width
     return x, y
 
-def load_svg(filename, width, height):
-    drawing = cairosvg.svg2png(url=filename)
-    byte_io = io.BytesIO(drawing)
-    image = pygame.image.load(byte_io, 'converted.png').convert_alpha()
 
-    size = image.get_size()
-    scale = min(width / size[0], (height-10) / size[1])
-    if size[1] != height:
-        new_width = int(round(size[0] * scale))
-        new_height = int(round(size[1] * scale))
-        image = pygame.transform.smoothscale(image, (new_width, new_height))
+def load_svg(filename, width, height):
+    """Rasterise an SVG, scale it to fit width x (height-10), and tint it Pip-Boy green."""
+    png = cairosvg.svg2png(url=filename)
+    image = pygame.image.load(io.BytesIO(png), 'converted.png').convert_alpha()
+
+    w, h = image.get_size()
+    if h != height:
+        scale = min(width / w, (height - 10) / h)
+        image = pygame.transform.smoothscale(image, (int(round(w * scale)), int(round(h * scale))))
     image.fill(settings.bright, None, pygame.BLEND_RGBA_MULT)
     return image
 
+
+def load_item_frames(folder, width, height):
+    """Load an animation folder: every .png/.svg in name order, plus an optional frameorder.py
+    (`frameorder = [0, 1, 1, 2, ...]`) giving the order to play them in. Cached."""
+    key = (folder, width, height)
+    if key not in _image_cache:
+        frames, frameorder = [], []
+        for filename in sorted(os.listdir(folder)):
+            path = folder + "/" + filename
+            if filename.endswith(".png"):
+                frames.append(pygame.image.load(path).convert_alpha())
+            elif filename.endswith(".svg"):
+                frames.append(load_svg(path, width, height))
+            elif filename == "frameorder.py":
+                # Read the list as data rather than running the file as code
+                with open(path) as f:
+                    frameorder = ast.literal_eval(f.read().split("=", 1)[1].strip())
+        _image_cache[key] = (frames, frameorder)
+    return _image_cache[key]
+
+
 class TopMenu(game.Entity):
-    def __init__(self, label=None, title=[]):
+    """The tab bar at the top (STAT INV DATA MAP RADIO) with the bracket around the current tab.
+    The owning module sets .label (current tab) and .title (all tab names)."""
+
+    def __init__(self):
         self.label = None
         self.prev_label = 0
         self.title = []
         self.saved_label = None
-        super(TopMenu, self).__init__((480, 30)) # Width and height of TopMenu
-        self.rect[0] = 0  # X position of TopMenu
-        self.rect[1] = 0  # Y position of TopMenu
+        super(TopMenu, self).__init__((480, 30))
+        self.rect[0] = 0
+        self.rect[1] = 0
 
     def render(self):
+        # Hidden (boot screen): blank once, and remember the label for when it comes back
         if settings.hide_top_menu and settings.hide_top_menu != 3:
             self.image.fill((0, 0, 0))
             settings.hide_top_menu = 3
@@ -67,70 +93,96 @@ class TopMenu(game.Entity):
             if self.saved_label:
                 self.label = self.saved_label
                 self.saved_label = None
-            spacing = 15
-            prev_text_width = 40
-            text_pos = 70 - spacing - prev_text_width
-            if self.label:
-                if (self.label != self.prev_label):
-                    self.image.fill((0, 0, 0))
-                    for section in self.title:
-                        text = settings.RobotoB[18].render(section, True, (settings.bright), (0, 0, 0))
-                        text_pos = text_pos + prev_text_width + spacing
-                        self.image.blit(text, (text_pos, 0))
-                        text_rect = text.get_rect()
-                        prev_text_width = text_rect.width
 
-                        if section == self.label:
-                            pygame.draw.line(self.image, settings.bright, (0, 25), (text_pos - 10, 25), 2)
-                            pygame.draw.line(self.image, settings.bright, (text_pos + text_rect.width + 10, 25), (480, 25), 2)
-                            pygame.draw.line(self.image, settings.bright, (text_pos - 11, 5), (text_pos - 11, 25), 2)
-                            pygame.draw.line(self.image, settings.bright, (text_pos - 12, 5), (text_pos - 3, 5), 2)
-                            pygame.draw.line(self.image, settings.bright, (text_pos + text_rect.width + 2, 5), (text_pos + text_rect.width + 12, 5), 2)
-                            pygame.draw.line(self.image, settings.bright, (text_pos + text_rect.width + 11, 5), (text_pos + text_rect.width + 11, 25), 2)
-                        else:
-                            pygame.draw.line(self.image, settings.bright, (text_pos - 10, 25), (text_pos + text_rect.width + 10, 25), 2)
+            # Only redraw when the selected tab changes
+            if self.label and self.label != self.prev_label:
+                self.image.fill((0, 0, 0))
+                spacing = 15
+                prev_text_width = 40
+                text_pos = 70 - spacing - prev_text_width
+                for section in self.title:
+                    text = settings.RobotoB[18].render(section, True, settings.bright, (0, 0, 0))
+                    text_pos = text_pos + prev_text_width + spacing
+                    self.image.blit(text, (text_pos, 0))
+                    text_width = text.get_rect().width
+                    prev_text_width = text_width
+
+                    if section == self.label:
+                        # Bracket: line up to the label, hooks either side of it, line on to the edge
+                        left, right = text_pos, text_pos + text_width
+                        pygame.draw.line(self.image, settings.bright, (0, 25), (left - 10, 25), 2)
+                        pygame.draw.line(self.image, settings.bright, (right + 10, 25), (480, 25), 2)
+                        pygame.draw.line(self.image, settings.bright, (left - 11, 5), (left - 11, 25), 2)
+                        pygame.draw.line(self.image, settings.bright, (left - 12, 5), (left - 3, 5), 2)
+                        pygame.draw.line(self.image, settings.bright, (right + 2, 5), (right + 12, 5), 2)
+                        pygame.draw.line(self.image, settings.bright, (right + 11, 5), (right + 11, 25), 2)
+                    else:
+                        pygame.draw.line(self.image, settings.bright, (text_pos - 10, 25), (text_pos + text_width + 10, 25), 2)
                 self.prev_label = self.label
 
-class Scanlines(game.core.Entity):
+
+class Scanlines(game.Entity):
+    """The CRT refresh band: a soft green glow that sweeps down the screen, added on top of everything
+    (BLEND_RGB_ADD). Generated here instead of loaded from an image, so it fits the 480 px screen exactly.
+    It's built once; each frame only moves it (by time, so it's smooth at any frame rate)."""
+    PEAK = 19          # brightest green added at the centre of the band
+    HALF = 58          # rows from the centre to where the glow fades out
+    SPEED = 200        # pixels per second
+
     def __init__(self):
-        super(Scanlines, self).__init__((480, 380)) # Width and height of Scanlines
-        self.image = pygame.image.load('images/scanline.png').convert_alpha()
-        self.rectimage = self.image.get_rect()
-        self.rect[1] = 0  # Y position of Scanlines
-        self.top = -130  # Initial Y position for animation
-        self.speed = 10
-        self.clock = pygame.time.Clock()
-        self.animation_time = 0.05
+        super(Scanlines, self).__init__((settings.WIDTH, 2 * self.HALF + 1))
+        self.image = self.make_band(settings.WIDTH, self.HALF, self.PEAK)
+        self.rect = self.image.get_rect()
+        self.top = -self.rect.height
         self.prev_time = 0
-        self.dirty = 2
+
+    @staticmethod
+    def make_band(width, half, peak):
+        """Brightness = cos^2 across the band's height, times a gentle fade towards the left and right edges."""
+        h = 2 * half + 1
+        column = pygame.Surface((1, h))
+        for y in range(h):
+            column.set_at((0, y), (0, int(round(peak * math.cos(math.pi / 2 * (y - half) / half) ** 2)), 0))
+        row = pygame.Surface((width, 1))
+        for x in range(width):
+            fade = 0.78 + 0.22 * min(1.0, min(x, width - 1 - x) / 80.0)
+            row.set_at((x, 0), (255, int(round(255 * fade)), 255))
+        band = pygame.transform.scale(column, (width, h))
+        band.blit(pygame.transform.scale(row, (width, h)), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        return band
 
     def render(self, *args, **kwargs):
-        self.current_time = time.time()
-        self.delta_time = self.current_time - self.prev_time
+        # Move down by elapsed time; wrap to above the top once fully off the bottom
+        now = time.time()
+        dt = min(now - self.prev_time, 0.1) if self.prev_time else 0
+        self.prev_time = now
+        self.top += self.SPEED * dt
+        if self.top >= settings.HEIGHT + self.rect.height:
+            self.top = -self.rect.height
+        self.rect[0] = 0
+        self.rect[1] = round(self.top)
 
-        if self.delta_time >= self.animation_time:
-            self.prev_time = self.current_time
-            self.top = self.top + self.speed
-            if self.top >= 320 + 130:
-                self.top = -130
-            self.rect[0] = -100  # X position of Scanlines
-            self.rect[1] = self.top  # Updated Y position for animation
-        super(Scanlines, self).render(self, *args, **kwargs)
 
 class Overlay(game.Entity):
+    """Static screen-frame graphic drawn over everything."""
+
     def __init__(self):
         super(Overlay, self).__init__()
         self.image = pygame.image.load('images/overlay.png').convert_alpha()
 
+
 class SubMenu(game.Entity):
+    """The row of page names under the tab bar (e.g. STATUS SPECIAL PERKS). The owning module sets .menu."""
+
     def __init__(self):
-        super(SubMenu, self).__init__((480, 30)) # Width and height of SubMenu
+        super(SubMenu, self).__init__((480, 30))
         self.menu = []
-        self.rect[0] = 0  # X position of SubMenu
-        self.rect[1] = 30  # Y position of SubMenu
+        self.rect[0] = 0
+        self.rect[1] = 30
         self.saved_module = None
 
     def render(self):
+        # Hidden (boot/radio): blank once; when shown again, redraw the remembered selection
         if settings.hide_submenu and settings.hide_submenu != 3:
             settings.hide_submenu = 3
             self.image.fill(settings.black)
@@ -140,215 +192,156 @@ class SubMenu(game.Entity):
             self.saved_module = None
 
     def select(self, module):
-        global current_submenu_text
+        """Highlight page `module` and redraw the bar."""
         self.selected = module
-        current_submenu_text = module
-        print(f"Selected SubMenu Item: {current_submenu_text}")
-        
-        # Change description box position if the selected submenu is "STATS"
-        if current_submenu_text == "STATS":
-            print("yes")
-            settings.description_box_y = 10  # Y position of description box
-            settings.description_box_x = 210  # X position of description box
-            settings.description_box_width = 250  # Width of description box
-            Menu.render
-        else:
-            print("no")
-            settings.description_box_y = 120  # Default Y position of description box
-            settings.description_box_x = 260  # Default X position of description box
-            settings.description_box_width = 160  # Default width of description box
-            
-            
         self.image.fill(settings.black)
-        self.textoffset = 18
+        textoffset = 18
         if not settings.hide_submenu:
             for m in self.menu:
+                # Pad each name with spaces until it is at least 54 px wide
                 padding = 1
                 text_width = 0
                 while text_width < 54:
-                    spaces = " ".join([" " for x in range(padding)])
+                    spaces = " " * (2 * padding - 1)
                     text = settings.RobotoR[14].render("%s%s%s" % (spaces, m, spaces), True, settings.mid, (0, 0, 0))
                     text_width = text.get_size()[0]
                     padding += 1
                 if m == self.selected:
                     text = settings.RobotoR[14].render("%s%s%s" % (spaces, m, spaces), True, settings.bright, (0, 0, 0))
-                self.image.blit(text, (self.textoffset, 0))
-                self.textoffset = self.textoffset + text_width
+                self.image.blit(text, (textoffset, 0))
+                textoffset += text_width
+
 
 class Footer(game.Entity):
-    def __init__(self, sections=[]):
-        super(Footer, self).__init__((480, 50)) # Width and height of Footer
-        self.sections = sections
+    """Bottom status bar. sections = [left text, middle text, right text, bar value 0-100 or None, bar centred?].
+    "DATE"/"TIME" are replaced by the live date and time. Redrawn twice a second."""
 
-        self.text_left = None
-        self.text_middle = None
-        self.text_right = None
-        self.bar_graph_num = None
-        self.bar_graph_centered = False
-        self.line_1 = None
-        self.line_2 = None
-        self.current_time = 0
-
+    def __init__(self, sections=None):
+        super(Footer, self).__init__((480, 50))
+        self.sections = sections or []
+        self.rect[0] = settings.footer_x
+        self.rect[1] = settings.footer_y
         self.padding = 8
         self.animation_time = 0.5
-        self.delta_time = 0
         self.prev_time = 0
 
-    def expand(self, oldValue, oldMin, oldMax, newMin, newMax):
-        oldRange = oldMax - oldMin
-        newRange = newMax - newMin
-        newValue = ((oldValue - oldMin) * newRange / oldRange) + newMin
-        return newValue
+    @staticmethod
+    def expand(value, old_min, old_max, new_min, new_max):
+        """Map value from one range onto another."""
+        return (value - old_min) * (new_max - new_min) / (old_max - old_min) + new_min
 
-    def time_text(self):
+    @staticmethod
+    def time_text():
         now = datetime.now()
-        date = str(now.strftime("%m") + "/" + now.strftime("%d") + "/" + now.strftime("%Y"))
-        time = now.strftime("%H:%M:%S")
-        return date, time
+        return now.strftime("%m/%d/%Y"), now.strftime("%H:%M:%S")
+
+    def section(self, i, default):
+        return self.sections[i] if len(self.sections) > i else default
+
+    def section_text(self, i):
+        return str(self.sections[i]) if len(self.sections) > i else None
+
+    def draw_bar(self, start, end, value):
+        """Outlined bar graph from x=start to x=end, filled value% of the way."""
+        pygame.draw.lines(self.image, settings.light, True, [(start, 5), (end, 5), (end, 14), (start, 14)], 2)
+        bar_start = start + 2
+        bar_max_width = end - 2 - bar_start + 2
+        pygame.draw.rect(self.image, settings.bright, (bar_start, 7, int(self.expand(value, 0, 100, 0, bar_max_width)), 7))
+
+    def text(self, text):
+        return settings.RobotoB[12].render(text, True, settings.bright, settings.dark)
 
     def render(self):
+        # Hidden: blank once
         if settings.hide_footer and settings.hide_footer != 3:
             self.image.fill((0, 0, 0))
             settings.hide_footer = 3
-        elif not settings.hide_footer:
-            self.current_time = time.time()
-            self.delta_time = self.current_time - self.prev_time
+            return
+        if settings.hide_footer or not self.sections:
+            return
 
-            if self.delta_time >= self.animation_time:
-                self.prev_time = self.current_time
+        # Throttle: the footer only changes when the clock ticks
+        now = time.time()
+        if now - self.prev_time < self.animation_time:
+            return
+        self.prev_time = now
 
-                if self.sections:
-                    self.image.fill(settings.dark)
+        self.image.fill(settings.dark)
+        left, middle, right = self.section_text(0), self.section_text(1), self.section_text(2)
+        bar = self.section(3, None)
+        bar_centred = self.section(4, False)
+        if left == "DATE" or middle == "TIME":
+            left, middle = self.time_text()
 
-                    self.text_width = 0
-                    self.line_1 = 0
-                    self.line_2 = 0
+        # Left text, then a divider
+        line_1 = 0
+        if left:
+            text = self.text(left)
+            self.image.blit(text, (self.padding, 3))
+            line_1 = text.get_rect().width + self.padding * 3
+            if right != "" or middle != "":
+                pygame.draw.line(self.image, settings.black, (line_1, 0), (line_1, 30), 3)
 
-                    try:
-                        self.text_left = str(self.sections[0])
-                    except:
-                        self.text_left = None
+        if isinstance(bar, int) and bar_centred:
+            # [left | middle [bar] | right]
+            text = self.text(right)
+            line_2 = 480 - text.get_rect().width - self.padding * 3
+            self.image.blit(text, (480 - text.get_rect().width - self.padding, 3))
+            pygame.draw.line(self.image, settings.black, (line_2, 0), (line_2, 30), 3)
 
-                    try:
-                        self.text_middle = str(self.sections[1])
-                    except:
-                        self.text_middle = None
+            text = self.text(middle)
+            self.image.blit(text, (line_1 + self.padding, 3))
+            self.draw_bar(line_1 + text.get_rect().width + self.padding * 2, line_2 - self.padding, bar)
 
-                    try:
-                        self.text_right = str(self.sections[2])
-                    except:
-                        self.text_right = None
+        elif isinstance(bar, int):
+            # [left | middle | right [bar]]
+            text = self.text(middle)
+            self.image.blit(text, (line_1 + self.padding, 3))
+            line_2 = line_1 + text.get_rect().width + self.padding * 2
+            pygame.draw.line(self.image, settings.black, (line_2, 0), (line_2, 30), 3)
 
-                    try:
-                        self.bar_graph_num = self.sections[3]
-                    except:
-                        self.bar_graph_num = None
+            text = self.text(right)
+            self.image.blit(text, (line_2 + self.padding, 3))
+            self.draw_bar(line_2 + text.get_rect().width + self.padding * 2, 480 - self.padding, bar)
 
-                    try:
-                        self.bar_graph_centered = self.sections[4]
-                    except:
-                        self.bar_graph_centered = False
+        else:
+            # [left | middle |        right]
+            text = self.text(middle)
+            self.image.blit(text, (line_1 + self.padding, 3))
+            line_2 = line_1 + text.get_rect().width + self.padding * 2
+            if middle != "":
+                pygame.draw.line(self.image, settings.black, (line_2, 0), (line_2, 30), 3)
 
-                    if self.text_left == "DATE" or self.text_middle == "TIME":
-                        time_text = self.time_text()
-                        self.date = time_text[0]
-                        self.time = time_text[1]
-                        self.text_left = self.date
-                        self.text_middle = self.time
+            text = self.text(right)
+            self.image.blit(text, (480 - text.get_rect().width - self.padding, 3))
 
-                    if self.text_left:
-                        text = settings.RobotoB[12].render(self.text_left, True, settings.bright, settings.dark)
-                        self.text_width = text.get_rect().width
-                        self.image.blit(text, (self.padding, 3))
-                        self.line_1 = self.text_width + self.padding * 3
-                        if self.text_right != "" or self.text_middle != "":
-                            pygame.draw.line(self.image, settings.black, (self.line_1, 0), (self.line_1, 30), 3)
-
-                    if isinstance(self.bar_graph_num, int) and self.bar_graph_centered:
-                        text = settings.RobotoB[12].render(self.text_right, True, settings.bright, settings.dark)
-                        self.text_width = text.get_rect().width
-                        self.image.blit(text, (480 - self.text_width - self.padding, 3))
-                        self.line_2 = 480 - self.text_width - self.padding * 3
-                        pygame.draw.line(self.image, settings.black, (self.line_2, 0), (self.line_2, 30), 3)
-
-                        text = settings.RobotoB[12].render(self.text_middle, True, settings.bright, settings.dark)
-                        self.text_width = text.get_rect().width
-                        self.image.blit(text, (self.line_1 + self.padding, 3))
-                        bar_graph_start = self.line_1 + self.text_width + self.padding * 2
-                        bar_graph_end = self.line_2 - self.padding
-
-                        pygame.draw.lines(self.image, settings.light, True,
-                                          [(bar_graph_start, 5), (bar_graph_end, 5),
-                                           (bar_graph_end, 14), (bar_graph_start, 14)], 2)
-                        bar_start = bar_graph_start + 2
-                        bar_max_width = bar_graph_end - 2 - bar_start + 2
-                        bar_width = int(self.expand(self.bar_graph_num, 0, 100, 0, bar_max_width))
-                        pygame.draw.rect(self.image, settings.bright, (bar_start, 7, bar_width, 7))
-
-                    elif isinstance(self.bar_graph_num, int) and not self.bar_graph_centered:
-                        text = settings.RobotoB[12].render(self.text_middle, True, settings.bright, settings.dark)
-                        self.text_width = text.get_rect().width
-                        self.image.blit(text, (self.line_1 + self.padding, 3))
-                        self.line_2 = self.line_1 + self.text_width + self.padding * 2
-                        pygame.draw.line(self.image, settings.black, (self.line_2, 0), (self.line_2, 30), 3)
-
-                        text = settings.RobotoB[12].render(self.text_right, True, settings.bright, settings.dark)
-                        self.text_width = text.get_rect().width
-                        self.image.blit(text, (self.line_2 + self.padding, 3))
-
-                        bar_graph_start = self.line_2 + self.text_width + self.padding * 2
-                        bar_graph_end = 480 - self.padding
-
-                        pygame.draw.lines(self.image, settings.light, True,
-                                          [(bar_graph_start, 5), (bar_graph_end, 5),
-                                           (bar_graph_end, 14), (bar_graph_start, 14)], 2)
-
-                        bar_start = bar_graph_start + 2
-                        bar_max_width = bar_graph_end - 2 - bar_start + 2
-                        bar_width = int(self.expand(self.bar_graph_num, 0, 100, 0, bar_max_width))
-                        pygame.draw.rect(self.image, settings.bright, (bar_start, 7, bar_width, 7))
-
-                    else:
-                        text = settings.RobotoB[12].render(self.text_middle, True, settings.bright, settings.dark)
-                        self.text_width = text.get_rect().width
-                        self.image.blit(text, (self.line_1 + self.padding, 3))
-                        self.line_2 = self.line_1 + self.text_width + self.padding * 2
-                        if self.text_middle != "":
-                            pygame.draw.line(self.image, settings.black, (self.line_2, 0), (self.line_2, 30), 3)
-
-                        text = settings.RobotoB[12].render(self.text_right, True, settings.bright, settings.dark)
-                        self.text_width = text.get_rect().width
-                        self.image.blit(text, (480 - self.text_width - self.padding, 3))
-        self.rect[0] = 0  # X position of Footer
-        self.rect[1] = 300  # Y position of Footer
 
 class Menu(game.Entity):
-    def __init__(self, menu_array=[], callbacks=[], selected=0):
-        super(Menu, self).__init__((480, 380)) # Width and height of Menu
-        self.source_array = menu_array
+    """Scrolling list of items (max 10 visible) with the selected item's picture, description and stats.
+    Each item: [name, quantity, image file/folder, description, [[stat, value], ...]] - trailing parts optional.
+    callbacks[i] (optional) is called when item i is selected. box = (x, y, width) of the description/stats box."""
+
+    def __init__(self, menu_array=None, callbacks=None, selected=0, box=None):
+        super(Menu, self).__init__((480, 380))
+        self.box = box or settings.DESCRIPTION_BOX
+        self.source_array = menu_array or []
+        self.callbacks = callbacks or []
 
         self.prev_time = 0
-        self.prev_fps_time = 0
-        self.clock = pygame.time.Clock()
-        self.animation_time = 0.2
-        self.index = 0
+        self.animation_time = 0.2      # seconds per animation frame of the item picture
+        self.index = 0                 # frame being shown
+        self.frame = 0                 # position in frameorder
+        self.images = []
+        self.frameorder = []
         self.top_of_menu = 0
         self.max_items = 10
-        self.menu_array = self.source_array[self.top_of_menu:self.max_items]
-        self.prev_selection = 0
-        self.descriptionbox = pygame.Surface((200, 250)) # Width of description box is dynamic, height fixed
-        self.imagebox = pygame.Surface((150, 120)) # Width and height of imagebox
-        
-        
-
+        self.menu_array = self.source_array[:self.max_items]
+        self.descriptionbox = pygame.Surface((200, 250))
+        self.imagebox = pygame.Surface((150, 120))
         self.saved_selection = 0
 
-        try:
-            self.callbacks = callbacks
-        except:
-            self.callbacks = []
-
-        self.arrow_img_up = load_svg("./images/inventory/arrow.svg", 20, 20) # Width and height of arrow image
+        # Scroll arrows, shown when there are more items than fit
+        self.arrow_img_up = load_svg("./images/inventory/arrow.svg", 20, 20)
         self.arrow_img_down = pygame.transform.flip(self.arrow_img_up, False, True)
 
         self.selected = selected
@@ -358,10 +351,11 @@ class Menu(game.Entity):
             self.dial_move_sfx = pygame.mixer.Sound('sounds/pipboy/RotaryVertical/UI_PipBoy_RotaryVertical_01.ogg')
             self.dial_move_sfx.set_volume(settings.VOLUME)
 
-        self.rect[0] = 0  # X position of Menu
-        self.rect[1] = 0  # Y position of Menu
+        self.rect[0] = 0
+        self.rect[1] = 0
 
     def select(self, item):
+        """Select item number `item`, redraw, and run its callback."""
         if not settings.hide_main_menu:
             self.selected = item
             self.redraw()
@@ -369,177 +363,127 @@ class Menu(game.Entity):
                 self.callbacks[item]()
 
     def handle_action(self, action):
-        if not settings.hide_main_menu:
-            if action == "dial_up":
-                if self.selected > 0:
-                    if settings.SOUND_ENABLED:
-                        self.dial_move_sfx.play()
-                    self.selected -= 1
-                    self.select(self.selected)
+        """dial_up / dial_down move the selection, with a click."""
+        if settings.hide_main_menu:
+            return
+        if action == "dial_up" and self.selected > 0:
+            if settings.SOUND_ENABLED:
+                self.dial_move_sfx.play()
+            self.select(self.selected - 1)
+        elif action == "dial_down" and self.selected < len(self.source_array) - 1:
+            if settings.SOUND_ENABLED:
+                self.dial_move_sfx.play()
+            self.select(self.selected + 1)
 
-            if action == "dial_down":
-                if self.selected < len(self.source_array) - 1:
-                    self.selected += 1
-                    if settings.SOUND_ENABLED:
-                        self.dial_move_sfx.play()
-                    self.select(self.selected)
+    def load_item_image(self, image_url):
+        """Picture for the selected item: a folder becomes an animation (played by render()); a single file is
+        drawn once. Missing or broken images are skipped."""
+        self.images = []
+        try:
+            if os.path.isdir(image_url):
+                frames, frameorder = load_item_frames(image_url, self.imagebox.get_width(), self.imagebox.get_height())
+                self.images = list(frames)
+                self.frameorder = frameorder
+                if frameorder:
+                    self.frame = 0
+            elif image_url:
+                self.frameorder = []
+                if image_url.endswith(".svg"):
+                    graphic = load_svg(image_url, self.imagebox.get_width(), self.imagebox.get_height())
+                    self.imagebox.blit(graphic, (0, 0))
+                    self.image.blit(self.imagebox, (0, 0))
+                else:
+                    self.image.blit(pygame.image.load(image_url).convert_alpha(), (0, 0))
+        except (OSError, pygame.error, ValueError, SyntaxError) as err:
+            print("Menu image %r not loaded: %s" % (image_url, err))
+
+    def draw_details(self, item):
+        """Description text and/or stat rows for the selected item, in this menu's box."""
+        x, y, width = self.box
+        self.descriptionbox = pygame.Surface((width, 250))
+        box_pos = (x, y)
+
+        description = item[3] if len(item) > 3 else ""
+        if description:
+            self.descriptionbox.fill((0, 0, 0))
+            word_wrap(self.descriptionbox, description, settings.FreeRobotoR[11])
+            self.image.blit(self.descriptionbox, box_pos)
+
+        stats = item[4] if len(item) > 4 else ""
+        if stats:
+            # One row per stat: name on the left, value right-aligned
+            stat_offset = 0
+            self.descriptionbox.fill((0, 0, 0))
+            for stat in stats:
+                stat_text = settings.RobotoB[10].render(" %s " % stat[0], True, settings.bright, settings.dark)
+                stat_number = settings.RobotoB[10].render(" %s " % stat[1], True, settings.bright, settings.dark)
+                pygame.draw.rect(self.descriptionbox, settings.dark, (0, stat_offset, width, stat_text.get_size()[1]))
+                self.descriptionbox.blit(stat_text, (0, stat_offset))
+                self.descriptionbox.blit(stat_number, (width - stat_number.get_size()[0], stat_offset))
+                stat_offset += stat_text.get_size()[1] + 4
+            self.image.blit(self.descriptionbox, box_pos)
 
     def redraw(self):
+        """Redraw the visible list, scrolled so the selection is on screen, plus the selected item's details."""
         self.image.fill((0, 0, 0))
+
+        # Scroll so the selection is the last visible row once it passes the first page
+        self.top_of_menu = max(0, self.selected - self.max_items + 1)
+        self.menu_array = self.source_array[self.top_of_menu:self.top_of_menu + self.max_items]
+        selected_row = self.selected - self.top_of_menu
+
         offset = 10
-
-        if self.selected > self.max_items - 1:
-            self.top_of_menu = self.selected - self.max_items + 1
-            self.menu_array = self.source_array[self.top_of_menu:(self.top_of_menu + self.max_items)]
-        else:
-            self.top_of_menu = 0
-            self.menu_array = self.source_array[self.top_of_menu:(self.top_of_menu + self.max_items)]
-            self.prev_selection = None
-
-        for i in range(len(self.menu_array)):
-            if self.selected > self.max_items - 1:
-                self.prev_selection = self.selected
-                self.selected = self.selected - self.top_of_menu
-
-            if i == self.selected:
-                text = settings.RobotoB[12].render(" %s " % self.menu_array[i][0], True, (0, 0, 0), (settings.bright))
-                try:
-                    number = settings.RobotoB[12].render(" %s " % self.menu_array[i][1], True, (0, 0, 0), (settings.bright))
-                except:
-                    number = ""
-
-                selected_rect = (0, offset, 200, text.get_size()[1])  # Rectangle dimensions for selected menu item
-                pygame.draw.rect(self.image, (settings.bright), selected_rect)
-
-                self.images = []
-                try:
-                    self.image_url = self.menu_array[i][2]
-                    if os.path.isdir(self.image_url):
-                        for filename in sorted(os.listdir(self.image_url)):
-                            if filename.endswith(".png"):
-                                filename = self.image_url + "/" + filename
-                                self.images.append(pygame.image.load(filename).convert_alpha())
-                                self.frameorder = []
-                            if filename.endswith(".svg"):
-                                svg_surface = load_svg(self.image_url + "/" + filename, self.imagebox.get_width(), self.imagebox.get_height())
-                                self.images.append(svg_surface)
-                                self.frameorder = []
-                            if filename == "frameorder.py":
-                                url = self.image_url + "/" + filename
-                                file = imp.load_source("frameorder.py", os.path.join(self.image_url, "frameorder.py"))
-                                self.frameorder = file.frameorder
-                                self.frame = 0
-                    else:
-                        if self.image_url:
-                            self.frameorder = []
-                            if self.image_url.endswith(".svg"):
-                                graphic = load_svg(self.image_url, self.imagebox.get_width(), self.imagebox.get_height())
-                                self.imagebox.blit(graphic, (0, 0))
-                                self.image.blit(self.imagebox, (0, 0))
-                            else:
-                                graphic = pygame.image.load(self.image_url).convert_alpha()
-                                self.image.blit(graphic, (0, 0))
-                except:
-                    self.image_url = ""
-
-                try:
-                    description = self.menu_array[i][3]
-                except:
-                    description = ""
-
-
-                # Change description box position if the selected submenu is "STATS"
-                if current_submenu_text == "STATS":
-                    self.descriptionbox = pygame.Surface((250, 250)) # Width of description box is dynamic, height fixed
-                    settings.description_box_width = 250
-                    print(settings.description_box_width)
-                else:
-                    settings.description_box_width = 160
-                    self.descriptionbox = pygame.Surface((160, 250)) # Width of description box is dynamic, height fixed
-                    print(settings.description_box_width)
-                    
-
-                if description:
-                    self.descriptionbox.fill((0, 0, 0))
-                    word_wrap(self.descriptionbox, description, settings.FreeRobotoR[11])
-         
-                    self.image.blit(self.descriptionbox, (settings.description_box_x, settings.description_box_y))
-                try:
-                    stats = self.menu_array[i][4]
-                except:
-                    stats = ""
-
-                if stats:
-                    stat_offset = 0
-                    self.descriptionbox.fill((0, 0, 0))
-                    for each in stats:
-                        stat_text = settings.RobotoB[10].render(" %s " % each[0], True, (settings.bright), (settings.dark))
-                        stat_number = settings.RobotoB[10].render(" %s " % each[1], True, (settings.bright), (settings.dark))
-                        stat_rect = (0, stat_offset, settings.description_box_width, stat_text.get_size()[1])
-                        pygame.draw.rect(self.descriptionbox, (settings.dark), stat_rect)
-                        self.descriptionbox.blit(stat_text, (0, stat_offset))
-                        self.descriptionbox.blit(stat_number, (settings.description_box_width - stat_number.get_size()[0], stat_offset))
-                        stat_offset += stat_text.get_size()[1] + 4
-                        self.image.blit(self.descriptionbox, (settings.description_box_x, settings.description_box_y))
-
+        for i, item in enumerate(self.menu_array):
+            if i == selected_row:
+                # Selected row: black text on a bright bar, plus picture and details
+                text = settings.RobotoB[12].render(" %s " % item[0], True, (0, 0, 0), settings.bright)
+                number = settings.RobotoB[12].render(" %s " % item[1], True, (0, 0, 0), settings.bright) if len(item) > 1 else None
+                pygame.draw.rect(self.image, settings.bright, (0, offset, 200, text.get_size()[1]))
+                self.load_item_image(item[2] if len(item) > 2 else "")
+                self.draw_details(item)
             else:
-                text = settings.RobotoB[12].render(" %s " % self.menu_array[i][0], True, (settings.bright), (0, 0, 0))
-                try:
-                    number = settings.RobotoB[12].render(" %s " % self.menu_array[i][1], True, (settings.bright), (0, 0, 0))
-                except:
-                    number = None
-
-            if self.prev_selection:
-                self.selected = self.prev_selection
+                text = settings.RobotoB[12].render(" %s " % item[0], True, settings.bright, (0, 0, 0))
+                number = settings.RobotoB[12].render(" %s " % item[1], True, settings.bright, (0, 0, 0)) if len(item) > 1 else None
 
             self.image.blit(text, (20, offset))
-
             if number:
                 self.image.blit(number, (200 - number.get_size()[0], offset))
             offset += text.get_size()[1] + 4
 
+        # Scroll arrows
         if len(self.source_array) > len(self.menu_array):
             if self.top_of_menu != 0:
                 self.image.blit(self.arrow_img_up, (100, 0))
-
-        if len(self.source_array) > len(self.menu_array):
             if self.top_of_menu != len(self.source_array) - self.max_items:
                 self.image.blit(self.arrow_img_down, (100, 200))
-                
-    def render(self, *args, **kwargs):            
-        self.image.blit(self.descriptionbox, (settings.description_box_x, settings.description_box_y))
-        
+
+    def render(self, *args, **kwargs):
+        # Hidden: blank once and remember the selection
         if settings.hide_main_menu and settings.hide_main_menu != 3:
             settings.hide_main_menu = 3
             self.image.fill(settings.black)
             self.saved_selection = self.selected
+            return
+        if settings.hide_main_menu:
+            return
 
-        elif not settings.hide_main_menu:
-            if self.saved_selection:
-                self.select(self.saved_selection)
-                self.saved_selection = None
+        if self.saved_selection:
+            self.select(self.saved_selection)
+            self.saved_selection = None
 
-            self.current_time = time.time()
-            self.delta_time = self.current_time - self.prev_time                
-                
-            if hasattr(self, 'images') and self.images:
-                if self.delta_time >= self.animation_time:
-                    self.prev_time = self.current_time
-
-                    self.imagebox.fill((0, 0, 0))
-
-                    if self.index >= len(self.images):
-                        self.index = 0
-
-                    if self.frameorder:
-                        if self.frame >= len(self.frameorder):
-                            self.frame = 0
-                        self.index = self.frameorder[self.frame]
-                        self.frame += 1
-
-                    self.file = self.images[self.index]
-                    self.imagebox.blit(self.file, (0, 0))
-                    self.imagebox.fill(settings.bright, None, pygame.BLEND_RGBA_MULT)
-                    self.image.blit(self.imagebox, (280, 0)) #imgbox position
-
-                    self.index += 1
+        # Animate the selected item's picture (5 frames a second), following frameorder if it has one
+        now = time.time()
+        if self.images and now - self.prev_time >= self.animation_time:
+            self.prev_time = now
+            self.imagebox.fill((0, 0, 0))
+            if self.index >= len(self.images):
+                self.index = 0
+            if self.frameorder:
+                if self.frame >= len(self.frameorder):
+                    self.frame = 0
+                self.index = self.frameorder[self.frame]
+                self.frame += 1
+            self.imagebox.blit(self.images[self.index], (0, 0))
+            self.imagebox.fill(settings.bright, None, pygame.BLEND_RGBA_MULT)
+            self.image.blit(self.imagebox, (280, 0))
+            self.index += 1

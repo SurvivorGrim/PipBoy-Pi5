@@ -260,8 +260,9 @@ rm ~/.config/autostart/xcompmgr.desktop
 sudo reboot
 ```
 With the daily update checks off, update the system yourself now and then if you like:
-`sudo apt update && sudo apt full-upgrade` (on a wall charger). Do the [faster start-up](#faster-start-up) tweak
-afterwards, or the PipBoy takes an extra 90 seconds to appear after every start.
+`sudo apt update && sudo apt full-upgrade` (on a wall charger). Afterwards, do the
+[knob fix](#knobs-stop-working-after-a-system-update) (the update renames the Pi's GPIO pins) and the
+[faster start-up](#faster-start-up) tweak (or the PipBoy takes an extra 90 seconds to appear after every start).
 
 **Going further.** These switch off the rest of what the PipBoy doesn't use: the swap file (the Pi has far more
 memory than it needs), the Bluetooth serial helper, remote desktop (VNC), the wait for the network at start-up
@@ -387,6 +388,14 @@ See `user_settings.example.py` for more. Restart the PipBoy (or reboot) after ch
   `cd ~/PipBoy && DISPLAY=:0 python3 main.py` (Ctrl+C stops it).
 - **Green specks, glitches or the Pi switching off on battery:** the bank is running out - see [Power](#power).
   On a wall charger, specks mean the 20 MHz screen speed is too fast for your screen: go back to 16 MHz.
+- <a id="knobs-stop-working-after-a-system-update"></a>**Knobs stop working after a system update:** the
+  newer kernel gives the Pi 5's GPIO pins a different device name, which the knob library doesn't look for. This
+  adds the name it expects (a rule in `/etc`, which updates don't touch):
+  ```bash
+  echo 'SUBSYSTEM=="gpio", KERNEL=="gpiochip*", DRIVERS=="pinctrl-rp1", SYMLINK+="gpiochip4"' | sudo tee /etc/udev/rules.d/61-gpiochip4-rp1.rules
+  sudo reboot
+  ```
+  To undo: `sudo rm /etc/udev/rules.d/61-gpiochip4-rp1.rules` and `sudo reboot`.
 - **The PipBoy takes about 1½ minutes to appear after a system update:** do the
   [faster start-up](#faster-start-up) tweak.
 - **A system update stops with "not enough space":** the card hasn't been expanded. Run

@@ -8,7 +8,7 @@ holotapes and live readouts from the Pi itself.
 - [Parts list](#parts-list)
 - [Software setup (new build)](#software-setup-new-build)
 - [Updating a PipBoy you already built](#updating-a-pipboy-you-already-built)
-- [Optional tweaks: faster screen, cooler and longer battery life](#optional-tweaks)
+- [Optional tweaks: faster screen, cooler and longer battery life, faster start-up](#optional-tweaks)
 - [Power](#power)
 - [Using it](#using-it) · [Customising](#customising) · [Troubleshooting](#troubleshooting)
 - [Assembly](#pipboy-assembly)
@@ -121,7 +121,9 @@ passwd
 ```bash
 sudo raspi-config
 ```
-Choose **System Options > Boot / Auto Login > Desktop Autologin**, then **Finish** (say **No** if it offers to reboot).
+Choose **System Options > Boot / Auto Login > Desktop Autologin**. Then choose **Advanced Options > Expand
+Filesystem** - this image only uses about 7 GB of the card until you do, which isn't enough room for a system
+update. Then **Finish** (say **No** if it offers to reboot).
 
 ### 4. Set up the screen
 Open the Pi's boot settings:
@@ -138,6 +140,14 @@ gpu_mem=2048
 Save with **Ctrl+O**, **Enter**, then exit with **Ctrl+X**. (Only those four lines go in the file - not
 `sudo reboot` or anything else.) If the image already has a `dtoverlay=piscreen` line, change that one instead of
 adding a second.
+
+The image also comes set up for the screen maker's own driver, which clashes with the lines above on a Pi 5 (two
+drivers fight over the same screen) and adds a helper, `fbcp`, that doesn't work on a Pi 5 and holds up every
+start by 7 seconds. Remove both:
+```bash
+sudo sed -i '/^dtoverlay=tft35a/d' /boot/firmware/config.txt
+sudo sed -i -e '/^sleep 7$/d' -e '/^fbcp &$/d' /etc/rc.local
+```
 
 ### 5. Hide desktop pop-ups
 So no notifications appear over the PipBoy:
@@ -250,7 +260,67 @@ rm ~/.config/autostart/xcompmgr.desktop
 sudo reboot
 ```
 With the daily update checks off, update the system yourself now and then if you like:
-`sudo apt update && sudo apt full-upgrade`.
+`sudo apt update && sudo apt full-upgrade` (on a wall charger). Do the [faster start-up](#faster-start-up) tweak
+afterwards, or the PipBoy takes an extra 90 seconds to appear after every start.
+
+**Going further.** These switch off the rest of what the PipBoy doesn't use: the swap file (the Pi has far more
+memory than it needs), the Bluetooth serial helper, remote desktop (VNC), the wait for the network at start-up
+(the PipBoy doesn't wait for it anyway), disk checks for drive types the Pi doesn't use, the login console on the
+serial port, the camera check, and two desktop pop-ups (the "switch to Wayland" and "change your password" prompts):
+```bash
+sudo dphys-swapfile swapoff; sudo dphys-swapfile uninstall
+for u in dphys-swapfile.service hciuart.service wayvnc-control.service NetworkManager-wait-online.service e2scrub_reap.service e2scrub_all.timer nfs-client.target; do sudo systemctl disable $u 2>/dev/null; done
+sudo systemctl mask serial-getty@ttyAMA0.service
+for a in labwc-prompt pprompt; do printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\n' $a > ~/.config/autostart/$a.desktop; done
+sudo sed -i 's/^camera_auto_detect=1$/camera_auto_detect=0/' /boot/firmware/config.txt
+sudo reboot
+```
+To undo:
+```bash
+sudo systemctl unmask serial-getty@ttyAMA0.service
+for u in dphys-swapfile.service hciuart.service wayvnc-control.service NetworkManager-wait-online.service e2scrub_reap.service e2scrub_all.timer nfs-client.target; do sudo systemctl enable $u 2>/dev/null; done
+rm ~/.config/autostart/labwc-prompt.desktop ~/.config/autostart/pprompt.desktop
+sudo sed -i 's/^camera_auto_detect=0$/camera_auto_detect=1/' /boot/firmware/config.txt
+sudo reboot
+```
+
+**Slower CPU, cooler Pi.** The PipBoy needs a small part of one CPU core, and its frame rate is set by the
+screen link, not the CPU, so the Pi 5's full 2.4 GHz only makes heat. Capping it at 1.5 GHz lets it run at a lower
+voltage: about 7-8 °C cooler and less drain on the battery, with no visible difference:
+```bash
+echo "arm_freq=1500" | sudo tee -a /boot/firmware/config.txt
+sudo reboot
+```
+To undo: `sudo sed -i '/^arm_freq=1500$/d' /boot/firmware/config.txt` and `sudo reboot`.
+
+### Faster start-up
+After a system update (`apt full-upgrade`) the desktop waits 90 seconds at every start for a graphics device this
+screen setup doesn't have, then carries on. This removes the wait. The updated file goes in `/etc`, which system
+updates don't touch:
+```bash
+sudo cp /lib/systemd/system/lightdm.service /etc/systemd/system/lightdm.service
+sudo sed -i -e 's/ dev-dri-card0.device dev-dri-renderD128.device//' -e '/^Wants=dev-dri-card0.device dev-dri-renderD128.device$/d' /etc/systemd/system/lightdm.service
+sudo systemctl daemon-reload && sudo systemctl reenable lightdm
+sudo reboot
+```
+To undo: `sudo rm /etc/systemd/system/lightdm.service && sudo systemctl daemon-reload && sudo systemctl reenable lightdm`.
+
+If your PipBoy was built before these instructions covered it, also do the two clean-ups at the end of
+[step 4](#4-set-up-the-screen), and before your first system update, run
+`sudo raspi-config nonint do_expand_rootfs` and `sudo reboot` so there's room for it.
+
+With all of the tweaks, a PipBoy goes from power-on to a running system in under 10 seconds.
+
+### Wired only: switch Wi-Fi off
+Only if your PipBoy always uses an Ethernet cable - with this it can't connect over Wi-Fi at all. Saves a little
+battery:
+```bash
+echo "dtoverlay=disable-wifi" | sudo tee -a /boot/firmware/config.txt
+sudo systemctl disable wpa_supplicant.service
+sudo reboot
+```
+To undo: `sudo sed -i '/^dtoverlay=disable-wifi$/d' /boot/firmware/config.txt`,
+`sudo systemctl enable wpa_supplicant.service` and `sudo reboot`.
 
 # Power
 The build runs from the **Anker PowerCore 5000**: 5 V at up to 2 A (10 W), 18.5 Wh. That's enough for the
@@ -273,7 +343,8 @@ PipBoy, with a few things worth knowing:
   more capacity means longer runs.
 - **Heat:** with the faceplate on and passive heatsinks, a Pi 5 runs at about 75-80 °C even with the PipBoy's light
   load, and above 80 °C it starts slowing itself down. Vault Boy's irradiated face and the radiation poisoning line on STATUS are the PipBoy telling you so.
-  The [run cooler](#run-cooler-and-longer-on-battery) tweak helps; a small fan helps most.
+  The [run cooler](#run-cooler-and-longer-on-battery) tweak (especially the 1.5 GHz CPU cap) helps; a small fan
+  helps most.
 - The HP bar stays at its made-up value: a power bank can't report its charge to the Pi (a battery HAT can).
 
 # Using it
@@ -316,6 +387,10 @@ See `user_settings.example.py` for more. Restart the PipBoy (or reboot) after ch
   `cd ~/PipBoy && DISPLAY=:0 python3 main.py` (Ctrl+C stops it).
 - **Green specks, glitches or the Pi switching off on battery:** the bank is running out - see [Power](#power).
   On a wall charger, specks mean the 20 MHz screen speed is too fast for your screen: go back to 16 MHz.
+- **The PipBoy takes about 1½ minutes to appear after a system update:** do the
+  [faster start-up](#faster-start-up) tweak.
+- **A system update stops with "not enough space":** the card hasn't been expanded. Run
+  `sudo raspi-config nonint do_expand_rootfs`, `sudo reboot`, then the update again.
 - **No sound:** check the speaker is detected with `aplay -l` (it should list a USB device). If it isn't, reseat
   the USB plug and check the speaker cable's solder joints.
 - **The map shows the old Commonwealth map:** the PipBoy hasn't been online yet. Once it is, it finds your

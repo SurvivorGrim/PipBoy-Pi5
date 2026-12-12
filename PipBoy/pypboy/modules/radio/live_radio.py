@@ -185,8 +185,9 @@ class Module(pypboy.SubModule):
 
     def get_station_data(self):
         """Scan sounds/radio/: each folder with .ogg files is a station. station.ini [metadata] may set
-        station_name, ordered (False = shuffled, but always the same way so the broadcast is repeatable)
-        and off (True = this entry switches the radio off). Returns [(name, files, lengths, off), ...]."""
+        station_name, ordered (False = shuffled into a new order each time the playlist comes round, worked out
+        from the clock so the broadcast is still repeatable) and off (True = this entry switches the radio off).
+        Returns [(name, files, lengths, off, ordered), ...]."""
         stations = []
         for f in sorted(os.listdir(self.audiofolders)):
             folder = self.audiofolders + f
@@ -207,13 +208,7 @@ class Module(pypboy.SubModule):
                 print(err, "in", folder + "/station.ini")
                 ordered, off = True, False
 
-            if not ordered:
-                # Same shuffle every time (seeded by the station name), so the schedule doesn't change on restart
-                pairs = list(zip(files, lengths))
-                random.Random(name).shuffle(pairs)
-                files, lengths = [p[0] for p in pairs], [p[1] for p in pairs]
-
-            stations.append((name, files, lengths, off))
+            stations.append((name, files, lengths, off, ordered))
         return stations
 
     @staticmethod
@@ -334,30 +329,54 @@ class Grid(game.Entity):
 
 
 class RadioStation(object):
-    """One station: a fixed playlist that loops forever on the real clock. Each station is offset by its name,
-    so they aren't all changing songs at the same moment."""
+    """One station: a playlist that loops forever on the real clock. Each station is offset by its name, so they
+    aren't all changing songs at the same moment. A shuffled station plays every song once per time round, in a
+    new order each round; the order comes from the station name and the round number, so what's on air at any
+    moment is the same after a restart."""
 
     static = None     # tuning crackle, shared by all stations
 
-    def __init__(self, label, files, lengths, off=False):
+    def __init__(self, label, files, lengths, off=False, ordered=True):
         self.label = label
         self.files = list(files)
         self.song_lengths = list(lengths)
         self.off = off
+        self.ordered = ordered
         self.station_length = sum(lengths) or 1
         self.offset = zlib.crc32(label.encode("utf-8")) % int(self.station_length)
+        self._orders = {}     # round number -> play order (song indexes), for the last few rounds
         if RadioStation.static is None:
             RadioStation.static = pygame.mixer.Sound("sounds/pipboy/Radio/UI_Pipboy_Radio_StaticBackground_LP.ogg")
         pygame.mixer.music.set_endevent(settings.EVENTS['SONG_END'])
 
+    def _shuffled(self, round_number):
+        order = list(range(len(self.files)))
+        random.Random("%s/%d" % (self.label, round_number)).shuffle(order)
+        return order
+
+    def order(self, round_number):
+        """The play order (song indexes) for one time round the playlist."""
+        if self.ordered or len(self.files) < 2:
+            return list(range(len(self.files)))
+        if round_number not in self._orders:
+            order = self._shuffled(round_number)
+            # Don't play the same song twice in a row where one round ends and the next begins
+            if order[0] == self._shuffled(round_number - 1)[-1]:
+                order[0], order[1] = order[1], order[0]
+            if len(self._orders) > 4:
+                self._orders.clear()
+            self._orders[round_number] = order
+        return self._orders[round_number]
+
     def position(self, at=None):
         """What's on air at time `at` (default now): (song index, seconds into that song)."""
-        seconds = ((time.time() if at is None else at) + self.offset) % self.station_length
-        index = 0
-        while seconds >= self.song_lengths[index] and index < len(self.song_lengths) - 1:
+        round_number, seconds = divmod((time.time() if at is None else at) + self.offset, self.station_length)
+        order = self.order(int(round_number))
+        for index in order[:-1]:
+            if seconds < self.song_lengths[index]:
+                return index, seconds
             seconds -= self.song_lengths[index]
-            index += 1
-        return index, seconds
+        return order[-1], seconds
 
     def tune(self, at=None, static=False):
         """Play whatever this station is broadcasting right now, from the right point in the song."""

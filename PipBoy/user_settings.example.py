@@ -11,6 +11,7 @@ settings.py can be set here, and updates never overwrite user_settings.py."""
 # MAP_WORLD_ZOOM = 12                    # WORLD MAP starting zoom
 # MAP_DIAL_UP_ZOOMS_IN = True            # turning the dial up zooms in instead of out
 # MAP_POI = False                        # no location icons on the map
+# HOLOTAPE_SPOUSE = "Nate"               # "Hi Honey!" plays the Nate recording (as if playing as Nora)
 # SHOW_SYSTEM = True                     # add DATA > SYSTEM (live Pi readings) after STATS
 # LIVE_STATUS = False                    # keep the made-up RAD/HP/LEVEL numbers on the STAT tab
 # LEVEL_START = 30                       # LEVEL = days since first run + this

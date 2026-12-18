@@ -71,6 +71,7 @@ MAP_POI = True              # location icons (pubs, stations, churches...) from 
 # The STAT footer's LEVEL counts the days since this Pip-Boy first ran (starting at LEVEL_START), and its XP bar
 # fills up over each day.
 LIVE_STATUS = True
+HOLOTAPE_SPOUSE = "Nora"    # whose "Hi Honey!" recording you hear: "Nora" (playing as Nate) or "Nate" (playing as Nora)
 SHOW_SYSTEM = False         # True: add DATA > SYSTEM (the Pi's temperature, load, memory, network) after STATS
 LEVEL_START = 1
 

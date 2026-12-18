@@ -2,6 +2,8 @@
     <metadata>
         <title>Hi Honey!</title>
         <type>Audio</type>
+        <tape file="Hi_honey!_Nora.ogg" spouse="Nora">Hi Honey!</tape>
+        <tape file="Hi_honey!_Nate.ogg" spouse="Nate">Hi Honey!</tape>
     </metadata>
     <page>
         <static_text>Welcome to ROBCO Industries (TM) Termlink\n\n</static_text>

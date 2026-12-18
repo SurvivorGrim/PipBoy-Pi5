@@ -1,4 +1,5 @@
-"""DATA tab."""
+"""DATA tab. SYSTEM (live Pi readings) is an extra page, shown last only if settings.SHOW_SYSTEM is on."""
+import settings
 from pypboy import BaseModule
 from pypboy.modules.data import quests
 from pypboy.modules.data import workshops
@@ -12,6 +13,7 @@ class Module(BaseModule):
             quests.Module(self),
             workshops.Module(self),
             stats.Module(self),
-            system.Module(self),
         ]
+        if settings.SHOW_SYSTEM:
+            self.submodules.append(system.Module(self))
         super(Module, self).__init__(*args, **kwargs)

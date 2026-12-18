@@ -67,10 +67,11 @@ MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"   # OpenStreetMa
 MAP_POI = True              # location icons (pubs, stations, churches...) from OpenStreetMap, fetched once and cached
 
 # Live Pi data: STAT > STATUS shows the CPU temperature as RAD and the battery level as HP (only if the Pi has
-# a battery, e.g. a UPS HAT). DATA > SYSTEM always shows live readings.
+# a battery, e.g. a UPS HAT). DATA > SYSTEM (if SHOW_SYSTEM is on) always shows live readings.
 # The STAT footer's LEVEL counts the days since this Pip-Boy first ran (starting at LEVEL_START), and its XP bar
 # fills up over each day.
 LIVE_STATUS = True
+SHOW_SYSTEM = False         # True: add DATA > SYSTEM (the Pi's temperature, load, memory, network) after STATS
 LEVEL_START = 1
 
 # Custom pygame events posted by the radio

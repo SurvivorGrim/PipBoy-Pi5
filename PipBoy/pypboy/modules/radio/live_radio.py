@@ -4,7 +4,7 @@ Every station is always "broadcasting": what's on is worked out from the real cl
 whatever song (and point in it) the station is playing right now - the same after a restart. Nothing plays
 until you pick a station. A background thread decodes each new song for the waveform, so the UI never stalls.
 
-Holotapes (INV > HOLOTAPES) play through here too: a tape interrupts the station, and when it ends (or Ins is
+Holotapes (INV > MISC) play through here too: a tape interrupts the station, and when it ends (or Ins is
 pressed) the station comes back on.
 """
 import configparser

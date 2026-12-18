@@ -36,11 +36,13 @@ The 3d Printer who got me the extra knob [3DPrintsByKai](https://www.instagram.c
 - Each station plays every song once per time round its playlist, then reshuffles, so the order is different
   every time it comes round (and never the same song twice in a row).
 - A fine, live waveform of what's playing, on a bigger graph.
-- **Holotapes**: INV > HOLOTAPES. Turn the dial onto a tape and you hear it go in, then it plays. Add your own.
+- **Holotapes**: INV > MISC, after the items (where Fallout 4 keeps them). Turn the dial onto a tape and you hear
+  it go in, then it plays. Add your own.
 
 **New pages**
-- INV > **JUNK**, **MODS** and **HOLOTAPES**; DATA > **WORKSHOPS** and **SYSTEM** (the Pi's temperature, load,
-  memory, storage, Wi-Fi and IP address).
+- INV > **JUNK** and **MODS**; DATA > **WORKSHOPS**. Tabs and pages follow Fallout 4's order.
+- Optional DATA > **SYSTEM** (the Pi's temperature, load, memory, storage, Wi-Fi and IP address), off by default:
+  add `SHOW_SYSTEM = True` to `user_settings.py` and it appears after STATS.
 - Equipped / playing markers (the small square) in the lists, like the game.
 
 **A Pip-Boy that's alive**
@@ -167,7 +169,7 @@ music is included), so give it a few minutes. It puts the PipBoy in `/home/pi/Pi
 automatically. It ends with something like:
 ```
 Done: 1318 added, 0 updated, 0 old files removed.
-Now version 2.2.2. Restart the Pip-Boy (or reboot) to run it.
+Now version 2.2.3. Restart the Pip-Boy (or reboot) to run it.
 ```
 
 ### 7. Set the volume and reboot
@@ -201,14 +203,15 @@ lists any such files at the end. Your old version is backed up first, so you can
    ```
    Done: 38 added, 30 updated, 218 old files removed.
    Your previous version is saved in /home/pi/PipBoy.backup-20250101-120000
-   Now version 2.2.2. Restart the Pip-Boy (or reboot) to run it.
+   Now version 2.2.3. Restart the Pip-Boy (or reboot) to run it.
    ```
    Lines starting with `kept` are files you had changed - they were left alone, which is fine.
 5. Reboot: `sudo reboot`. The PipBoy starts by itself after the boot animation, as before.
 6. Check it worked - after the boot animation, try:
    - Turn the tab knob through all five positions, both ways: every tab should come up, including **RADIO**.
-   - **INV**, then click the encoder: you'll go through 8 pages, ending with **HOLOTAPES**. Turn the dial onto a
-     tape: you hear it being inserted, then it plays. Turn back to **Eject** to stop it.
+   - **INV**, then click the encoder: you'll go through 7 pages (WEAPONS to AMMO). On **MISC**, turn the dial past
+     the items onto a tape: you hear it being inserted, then it plays. Like the game there's no eject: it plays to
+     the end, another tape replaces it, or the radio off/on key stops it.
    - **MAP**: a green street map of your area (it needs internet the first time). Click for **LOCAL MAP**, which
      starts at street level; turn the dial to zoom (up = out).
    - **RADIO**: nothing plays until you pick a station. Pick one - you join the song part-way through.
@@ -360,7 +363,7 @@ PipBoy, with a few things worth knowing:
 | Encoder turn | Up / Down | move through lists; zoom the map (up = out); play a holotape |
 | Hold encoder 3 s | F10 | safe shutdown (3 s countdown - turn the dial to cancel) |
 | | PgUp / PgDn | radio volume |
-| | Insert | radio off / on; eject a holotape |
+| | Insert | radio off / on; stop a holotape |
 | | Esc | quit |
 
 After 5 minutes without input the screen goes dark (the radio keeps playing); any control wakes it.

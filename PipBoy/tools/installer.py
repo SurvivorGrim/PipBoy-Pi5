@@ -181,9 +181,9 @@ class Installer(object):
             self.put(rel, "updated")
 
     def changed_by_user(self, rel, current_hash):
-        """True for a file you edited yourself (content/radio/assets). Program files are always replaced -
-        the old version is in the backup."""
-        if rel.endswith(".py") and not starts(rel, USER_CONTENT):
+        """True for a file you edited yourself (content/radio/assets). Program files (and the release
+        fingerprints) are always replaced - the old version is in the backup."""
+        if rel == "tools/releases.json" or (rel.endswith(".py") and not starts(rel, USER_CONTENT)):
             return False
         return current_hash not in self.known.get(rel, ())
 

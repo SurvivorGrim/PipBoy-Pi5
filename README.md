@@ -169,7 +169,7 @@ music is included), so give it a few minutes. It puts the PipBoy in `/home/pi/Pi
 automatically. It ends with something like:
 ```
 Done: 1318 added, 0 updated, 0 old files removed.
-Now version 2.2.3. Restart the Pip-Boy (or reboot) to run it.
+Now version 2.2.4. Restart the Pip-Boy (or reboot) to run it.
 ```
 
 ### 7. Set the volume and reboot
@@ -203,7 +203,7 @@ lists any such files at the end. Your old version is backed up first, so you can
    ```
    Done: 38 added, 30 updated, 218 old files removed.
    Your previous version is saved in /home/pi/PipBoy.backup-20250101-120000
-   Now version 2.2.3. Restart the Pip-Boy (or reboot) to run it.
+   Now version 2.2.4. Restart the Pip-Boy (or reboot) to run it.
    ```
    Lines starting with `kept` are files you had changed - they were left alone, which is fine.
 5. Reboot: `sudo reboot`. The PipBoy starts by itself after the boot animation, as before.

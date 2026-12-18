@@ -2,6 +2,16 @@
     <metadata>
         <title>Eddie Winter</title>
         <type>Audio Collection</type>
+        <tape file="Eddie_Winter_Holotape-0.ogg">Eddie Winter Holotape 0</tape>
+        <tape file="Eddie_Winter_Holotape-1.ogg">Eddie Winter Holotape 1</tape>
+        <tape file="Eddie_Winter_Holotape-2.ogg">Eddie Winter Holotape 2</tape>
+        <tape file="Eddie_Winter_Holotape-3.ogg">Eddie Winter Holotape 3</tape>
+        <tape file="Eddie_Winter_Holotape-4.ogg">Eddie Winter Holotape 4</tape>
+        <tape file="Eddie_Winter_Holotape-5.ogg">Eddie Winter Holotape 5</tape>
+        <tape file="Eddie_Winter_Holotape-6.ogg">Eddie Winter Holotape 6</tape>
+        <tape file="Eddie_Winter_Holotape-7.ogg">Eddie Winter Holotape 7</tape>
+        <tape file="Eddie_Winter_Holotape-8.ogg">Eddie Winter Holotape 8</tape>
+        <tape file="Eddie_Winter_Holotape-9.ogg">Eddie Winter Holotape 9</tape>
     </metadata>
     <page>
         <static_text>Welcome to ROBCO Industries (TM) Termlink\n\n</static_text>
